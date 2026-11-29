@@ -1,0 +1,12 @@
+---
+const { page } = Astro.props;
+---
+<header class="top">
+  <a class="brand" href="/admin">LIVO<span>ADMIN</span></a>
+  <nav aria-label="Admin navigation">
+    <a data-nav href="/admin" aria-current={page==='today'?'page':undefined}>Today</a>
+    <a data-nav href="/admin/bookings" aria-current={page.startsWith('booking')?'page':undefined}>Bookings</a>
+    <a data-nav href="/admin/customers" aria-current={page.startsWith('customer')?'page':undefined}>Customers</a>
+  </nav>
+  <button id="logout" hidden>Sign out</button>
+</header>

@@ -1,0 +1,13 @@
+---
+import '../styles/admin.css';
+import Navigation from '../components/admin/Navigation.astro';
+const { title, page } = Astro.props;
+---
+<!doctype html>
+<html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><meta name="robots" content="noindex,nofollow"/><title>{title} · LIVO Admin</title></head>
+<body data-page={page}>
+  <a class="skip" href="#main">Skip to content</a>
+  <Navigation page={page}/>
+  <main id="main"><div class="heading"><div><p class="eyebrow">LIVO PROPERTY SERVICES LTD.</p><h1>{title}</h1></div><p id="date-label"></p></div><div id="environment" hidden></div><p id="feedback" role="status" aria-live="polite">Checking your session…</p><div id="content" hidden></div><noscript>JavaScript is required to sign in and use LIVO Admin.</noscript></main>
+  <script>import '../lib/admin/app';</script>
+</body></html>
