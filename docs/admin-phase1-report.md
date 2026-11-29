@@ -2,7 +2,7 @@
 
 ## Delivery
 
-- Branch: `admin-phase1` only. Draft review PR: https://github.com/alimacavid/livo/pull/28 (target `v1.0`, unmerged).
+- Branch: `admin-phase1` only, aligned with production main `1d0a4dc`. Draft review PR: https://github.com/alimacavid/livo/pull/28 (target `v1.0`, unmerged). That target currently trails main; inherited production updates also appear in its PR diff. Review admin-only changes against main: https://github.com/alimacavid/livo/compare/main...admin-phase1
 - Netlify deploy preview: https://deploy-preview-28--darling-marigold-ff0def.netlify.app/admin/login
 - Safe phone demo: https://deploy-preview-28--darling-marigold-ff0def.netlify.app/admin?demo=1
 - The expected branch alias returned 404; use the actual PR deploy preview above.
@@ -21,7 +21,7 @@
 ## Checks
 
 - Production build passed: Astro output and mode both `static`.
-- All 23 existing public HTML files compared byte-for-byte equal with a fresh main build.
+- All 23 existing public HTML files compared byte-for-byte equal with a fresh production main `1d0a4dc` build. The final remote check detected a stale local main ref caused by the repo's branch-limited fetch configuration; the branch was aligned with actual current main and the comparison repeated.
 - Strict TypeScript check passed for all admin modules.
 - Six model tests passed: money/date/status logic, city/travel matching, customer reuse, lateness and trusted admin role.
 - Five migrations plus example seed passed in an isolated in-memory PostgreSQL instance using PGlite. Verified RLS, admin writes, anonymous/non-admin denial, forged user metadata denial and role/tag constraints. This did not connect to Supabase.
