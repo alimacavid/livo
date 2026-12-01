@@ -756,12 +756,14 @@ textarea {
   color: #d9cce5;
 }
 .sidebar #logout {
-  padding: 4px;
+  margin: 12px 8px 0;
+  text-align: left;
+  padding: 10px 12px;
   min-width: 32px;
   min-height: 44px;
   background: transparent;
-  border: 0;
-  color: #dfd3ea;
+  color: #fff;
+  border: 1px solid #ffffff50;
 }
 main {
   max-width: 1920px;
@@ -2275,4 +2277,17 @@ button.danger:disabled {
   .section-head > .new-booking {
     flex-shrink: 0;
   }
+}
+
+.login-remember {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  margin-bottom: 12px;
+}
+.login-remember input {
+  width: 20px;
+  height: 20px;
+  accent-color: #7144a1;
 }

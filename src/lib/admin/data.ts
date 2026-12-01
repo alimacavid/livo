@@ -1,4 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
+import { adminStorage } from "./session-storage";
 import { fixtures } from "./fixtures";
 import { isAdmin, type Booking, type Data, type Detail } from "./model";
 import type { NewBookingPayload } from "./new-booking";
@@ -17,6 +18,7 @@ export const db = demo
       {
         auth: {
           storageKey: "livo-admin-auth",
+          storage: adminStorage,
           persistSession: true,
           autoRefreshToken: true,
           detectSessionInUrl: false,
