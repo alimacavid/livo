@@ -248,7 +248,21 @@ function bookingList() {
       );
     $("result-count").textContent =
       `${rows.length} results · ${data.bookings.length} loaded${activeTab === "all" ? " · All dates and categories" : ""}`;
-    $("results").innerHTML = jobs(rows);
+    const filteredEmpty = !rows.length && !!(from || to || s || pay);
+    $("results").innerHTML = filteredEmpty
+      ? '<div class="empty filter-empty"><p>No jobs match these filters</p><button type="button" id="clear-filters">Clear filters</button></div>'
+      : jobs(rows);
+    $("clear-filters")?.addEventListener("click", () => {
+      for (const id of ["from", "to", "service", "payment"])
+        ($(id) as HTMLInputElement | HTMLSelectElement).value = "";
+      shortcutPayment = false;
+      const url = new URL(location.href);
+      url.searchParams.delete("unpaid");
+      url.searchParams.set("tab", activeTab);
+      window.history.replaceState(window.history.state, "", url);
+      filter();
+      $("from").focus();
+    });
   };
   content.querySelectorAll<HTMLButtonElement>("[data-tab]").forEach(
     (b) =>
