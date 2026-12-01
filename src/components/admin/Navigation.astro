@@ -1,13 +1,26 @@
 ---
 const { page } = Astro.props;
 import logoWhite from '../../assets/logo-footer.png';
+import { icon } from '../../lib/admin/icons';
+const destinations = [
+ {label:'Today',icon:'home',href:'/admin',active:page==='today'},
+ {label:'Bookings',icon:'calendar',href:'/admin/bookings',active:page.startsWith('booking')},
+ {label:'Schedule',icon:'clock'},
+ {label:'Customers (CRM)',icon:'users',href:'/admin/customers',active:page.startsWith('customer')},
+ {label:'Team',icon:'team'},
+ {label:'Services & Prices',icon:'tag',divider:true},
+ {label:'Messages',icon:'message'}, {label:'Reports',icon:'chart'}, {label:'Settings',icon:'settings'},
+];
 ---
-<header class="top">
-  <a class="brand" href="/admin" aria-label="LIVO Admin"><span class="brand-logo"><img src={logoWhite.src} width="70" height="30" alt="LIVO" /></span><span>ADMIN</span></a>
-  <nav aria-label="Admin navigation">
-    <a data-nav href="/admin" aria-current={page==='today'?'page':undefined}>Today</a>
-    <a data-nav href="/admin/bookings" aria-current={page.startsWith('booking')?'page':undefined}>Bookings</a>
-    <a data-nav href="/admin/customers" aria-current={page.startsWith('customer')?'page':undefined}>Customers</a>
-  </nav>
-  <button id="logout" hidden>Sign out</button>
-</header>
+<aside class="top sidebar" aria-label="Admin sidebar">
+ <a class="brand" href="/admin" aria-label="LIVO Admin"><img src={logoWhite.src} width="130" height="56" alt="LIVO"/><span>Property Services</span></a>
+ <nav aria-label="Admin navigation">{destinations.map(item=><div class:list={{'nav-divider':item.divider}}>{item.href?<a data-nav href={item.href} aria-current={item.active?'page':undefined}><Fragment set:html={icon(item.icon)}/><span>{item.label}</span></a>:<button disabled class="nav-soon"><Fragment set:html={icon(item.icon)}/><span>{item.label}</span><small>Soon</small></button>}</div>)}</nav>
+ <div class="sidebar-account"><span class="avatar">AJ</span><div><strong>Ali Javid</strong><span>Owner</span></div><button id="logout" hidden aria-label="Sign out" title="Sign out"><Fragment set:html={icon('arrow')}/></button></div>
+</aside>
+<nav class="mobile-tabs" aria-label="Mobile navigation">
+ <a data-nav href="/admin" aria-current={page==='today'?'page':undefined}><Fragment set:html={icon('home')}/><span>Today</span></a>
+ <a data-nav href="/admin/bookings" aria-current={page.startsWith('booking')?'page':undefined}><Fragment set:html={icon('calendar')}/><span>Bookings</span></a>
+ <button disabled><Fragment set:html={icon('clock')}/><span>Schedule</span><small>Soon</small></button>
+ <a data-nav href="/admin/customers" aria-current={page.startsWith('customer')?'page':undefined}><Fragment set:html={icon('person')}/><span>Customers</span></a>
+ <details class="mobile-more"><summary><Fragment set:html={icon('menu')}/><span>More</span></summary><div class="more-panel"><strong>Ali Javid · Owner</strong>{destinations.filter(d=>!d.href).map(d=><button disabled>{d.label}<small>Soon</small></button>)}<button type="button" data-signout>Sign out</button></div></details>
+</nav>

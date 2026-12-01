@@ -1,3 +1,4 @@
+import { icon } from "./icons";
 import {
   db,
   demo,
@@ -48,8 +49,17 @@ const detailPath = (b: Booking) =>
 const customerPath = (p: string) =>
   `/admin/customers/detail?phone=${encodeURIComponent(phone(p))}`;
 function chip(b: Booking) {
-  return `<span class="chip ${b.status === "completed" ? "green" : b.status === "cancelled" ? "gray" : ""}">${esc(STATUS[b.status as keyof typeof STATUS] || b.status)}</span>`;
+  const cls =
+    b.status === "completed"
+      ? "green"
+      : b.status === "in progress"
+        ? "amber"
+        : b.status === "cancelled"
+          ? "gray"
+          : "purple-chip";
+  return `<span class="chip ${cls}">${icon(b.status === "completed" ? "check" : b.status === "in progress" ? "clock" : "calendar")}${esc(STATUS[b.status as keyof typeof STATUS] || b.status)}</span>`;
 }
+
 function service(b: Booking) {
   return (
     b.items?.find((i) => i.svcName !== "Travel fee")?.svcName ||
@@ -58,7 +68,7 @@ function service(b: Booking) {
     "Service"
   );
 }
-function job(b: Booking) {
+function job(b: Booking, index = 1) {
   const lead = data.staff.find((s) => s.id === b.crew_lead_id),
     late = lateMinutes(b),
     fee = travel(b.address);
@@ -69,18 +79,40 @@ function job(b: Booking) {
         minute: "2-digit",
       }).format(new Date(b.scheduled_start_at))
     : b.visit_time;
-  return `<article class="job"><div class="timing"><strong>${esc(time)}</strong><p class="muted">${esc(b.visit_date)}</p>${!timeKnown(b) ? '<span class="chip amber">Time needed</span>' : ""}</div><div class="service">${link(detailPath(b), esc(service(b)), "job-title")}<p>${esc(b.customer_name)} <span class="muted">· ${esc(city(b.address) || "Check city")}</span></p><div class="chips">${fee === 35 ? '<span class="chip amber">+$35 travel</span>' : fee === null ? '<span class="chip gray">Check city</span>' : ""}${b.kind === "quote" ? '<span class="chip">Quote request</span>' : ""}</div></div><div><small>Crew lead</small><p><strong>${esc(lead?.name || "Unassigned")}</strong></p>${lead ? `<a class="call" href="tel:${esc(phone(lead.phone))}" aria-label="Call ${esc(lead.name)}">Call lead ↗</a>` : ""}</div><div class="chips">${chip(b)}${late ? `<span class="chip red">Not arrived · ${late} min late</span>` : ""}</div><div class="amount">${b.kind === "quote" ? "Quote" : money(b.total)}<small>${b.is_paid === true ? "Paid" : b.is_paid === false ? "Unpaid" : "Unknown"}</small></div></article>`;
+  const glyph = b.division?.includes("junk")
+    ? "truck"
+    : b.division?.includes("commercial")
+      ? "building"
+      : b.division?.includes("airbnb")
+        ? "key"
+        : b.division?.includes("detail")
+          ? "sparkles"
+          : "broom";
+  return `<article class="job" role="row"><div class="job-number" role="cell"><span>${index}</span></div><div class="service" role="cell"><span class="service-glyph">${icon(glyph)}</span><div>${link(detailPath(b), esc(service(b)), "job-title")}<div class="chips">${fee === 35 ? '<span class="chip travel-chip">+$35 travel</span>' : fee === null ? '<span class="chip gray">Check city</span>' : ""}${b.kind === "quote" ? '<span class="chip gray">Quote request</span>' : ""}</div></div></div><div class="job-customer" role="cell"><span>${esc(b.customer_name)}</span><small>${esc(city(b.address) || "Check city")}</small></div><div class="timing" role="cell"><strong>${esc(time)}</strong><small class="job-date">${esc(b.visit_date)}</small>${!timeKnown(b) ? '<span class="chip amber">Time needed</span>' : ""}</div><div class="crew" role="cell"><div class="crew-line">${icon("person", "crew-person")}<span class="crew-label">Crew:</span><span class="${lead ? "" : "unassigned"}">${esc(lead?.name || "Unassigned")}</span>${lead ? `<a class="call" href="tel:${esc(phone(lead.phone))}" aria-label="Call ${esc(lead.name)}">${icon("phone")}</a>` : ""}</div>${late ? `<span class="late-tag">${icon("alert")}${late} min late</span>` : ""}</div><div class="job-status" role="cell">${chip(b)}</div><div class="amount" role="cell"><strong>${b.kind === "quote" ? "Quote" : money(b.total)}</strong><span class="chip payment-chip ${b.is_paid === true ? "green" : b.is_paid === false ? "red" : "gray"}">${b.is_paid === true ? "Paid" : b.is_paid === false ? "Unpaid" : "Unknown"}</span></div><div class="job-menu" role="cell"><details><summary aria-label="Booking options for ${esc(b.customer_name)}">${icon("more")}</summary><div>${link(detailPath(b), "Open booking")}</div></details></div></article>`;
 }
 function jobs(rows: Booking[]) {
   return rows.length
-    ? `<div class="jobs">${rows.map(job).join("")}</div>`
+    ? `<div class="job-table" role="table" aria-label="Jobs"><div class="jobs-header" role="row">${["#", "Service", "Customer / Location", "Time", "Crew Lead", "Status", "Amount", "Options"].map((h, i) => `<span role="columnheader" class="${i === 7 ? "sr-only" : ""}">${h}</span>`).join("")}</div><div class="jobs" role="rowgroup">${rows.map((b, i) => job(b, i + 1)).join("")}</div></div>`
     : '<p class="empty">No jobs to show.</p>';
 }
 function today() {
   const d = dashboard(data.bookings),
     sorted = [...d.jobs].sort((a, b) => timeOrder(a) - timeOrder(b));
-  content.innerHTML = `<div class="cards"><section class="card purple"><h2>Today’s jobs</h2><div class="hero-number">${d.done}<small> / ${d.jobs.length} done</small></div><progress aria-label="Jobs completed today" value="${d.done}" max="${Math.max(1, d.jobs.length)}"></progress><div class="counts"><div><strong>${d.booked}</strong><span>Booked</span></div><div><strong>${d.late.length}</strong><span>Not arrived</span></div><div><strong>${d.onsite}</strong><span>On site</span></div><div><strong>${d.done}</strong><span>Done</span></div></div></section><section class="card"><h2>Money</h2><div class="money-row"><span>Earned today</span><strong>${money(d.earned)}</strong></div><div class="money-row"><span>Booked today</span><strong>${money(d.value)}</strong></div><div class="money-row"><span>Unpaid (all dates)</span><strong>${money(d.unpaidTotal)}</strong></div><small>CAD · Quotes and cancelled jobs excluded. Unknown payments excluded from unpaid.</small></section><section class="card"><h2>Needs attention</h2><div class="attention-row"><span>Unassigned today</span><strong>${d.unassigned.length}</strong></div>${d.late.map((b) => `<div class="attention-row">${link(detailPath(b), esc(data.staff.find((s) => s.id === b.crew_lead_id)?.name || "Unassigned crew"))}<span>${lateMinutes(b)} min late</span></div>`).join("")}<div class="attention-row">${link("/admin/bookings?tab=quotes", "Quote requests")}<strong>${d.quotes}</strong></div><div class="attention-row">${link("/admin/bookings?unpaid=1", "Unpaid jobs · all dates")}<strong>${d.unpaid.length} · ${money(d.unpaidTotal)}</strong></div></section></div><div class="section-head"><h2>Job list <span class="muted">· ${d.jobs.length}</span></h2>${link("/admin/bookings", "All bookings →")}</div>${jobs(sorted)}`;
+  content.innerHTML = `<div class="dashboard-grid"><div class="overview"><section class="card jobs-total"><div class="total-label"><h2>Today's Jobs</h2>${icon("broom")}</div><div class="total-main"><div class="hero-number">${d.jobs.length}</div><div class="mobile-revenue"><span>Earned <strong>${money(d.earned)}</strong></span><span>Booked <strong>${money(d.value)}</strong></span></div></div><p class="progress-label">${d.done} done <span>·</span> ${d.jobs.length - d.done} to go</p><progress aria-label="Jobs completed today" value="${d.done}" max="${Math.max(1, d.jobs.length)}"></progress></section><section class="status-boxes" aria-label="Today's job status counts">${[
+    ["booked", "Booked", d.booked, "calendar"],
+    ["not-arrived", "Not arrived", d.late.length, "clock"],
+    ["on-site", "On site", d.onsite, "clock"],
+    ["done", "Done", d.done, "check"],
+  ]
+    .map(
+      ([cls, label, count, glyph]) =>
+        `<div class="status-box ${cls}"><span class="status-icon">${icon(String(glyph))}</span><strong>${count}</strong><span class="status-label">${label}</span></div>`,
+    )
+    .join(
+      "",
+    )}</section><section class="card revenue"><h2>Revenue</h2><div class="revenue-values"><div><span>Earned today (paid)</span><strong>${money(d.earned)}</strong></div><div><span>Booked today</span><strong>${money(d.value)}</strong></div></div><div class="unpaid-summary"><span>Unpaid (all dates)</span><strong>${money(d.unpaidTotal)}</strong></div></section></div><section class="card attention"><h2>Needs attention <span>· ${(d.unassigned.length ? 1 : 0) + d.late.length + (d.quotes ? 1 : 0) + (d.unpaid.length ? 1 : 0)}</span></h2><div class="attention-items"><div class="attention-row">${icon("alert")}${link("/admin/bookings", `<span>${d.unassigned.length} job${d.unassigned.length === 1 ? "" : "s"} unassigned</span>${icon("arrow")}`)} </div>${d.late.map((b) => `<div class="attention-row">${icon("clock")}${link(detailPath(b), `<span>${esc(data.staff.find((s) => s.id === b.crew_lead_id)?.name || "Unassigned crew")}<small>${lateMinutes(b)} min late</small></span>${icon("arrow")}`)}</div>`).join("")}<div class="attention-row amber-row">${icon("message")}${link("/admin/bookings?tab=quotes", `<span>${d.quotes} quote requests</span>${icon("arrow")}`)}</div><div class="attention-row amber-row">${icon("tag")}${link("/admin/bookings?unpaid=1", `<span>${d.unpaid.length} unpaid jobs · ${money(d.unpaidTotal)}<small>All dates</small></span>${icon("arrow")}`)}</div></div></section></div><section class="today-jobs"><div class="section-head"><h2>Today's jobs</h2><div class="table-actions">${link("/admin/bookings?tab=quotes", `Quote requests <span>${d.quotes}</span>`, "button quote-button")}<button class="new-booking" disabled title="Admin booking creation is not built yet">${icon("plus")}New Booking <small>Soon</small></button></div></div>${jobs(sorted)}</section>`;
 }
+
 let activeTab = new URLSearchParams(location.search).get("tab") || "upcoming";
 function bookingList() {
   content.innerHTML = `<div class="tabs" aria-label="Booking categories">${[
@@ -393,7 +425,32 @@ async function boot() {
     weekday: "long",
     month: "long",
     day: "numeric",
+    year: "numeric",
   }).format(new Date());
+  if (page === "today") {
+    const hour = Math.floor(localParts().minutes / 60);
+    const greeting =
+      hour < 12
+        ? "Good morning"
+        : hour < 17
+          ? "Good afternoon"
+          : "Good evening";
+    $("page-heading").textContent = greeting + ", Ali";
+    if (matchMedia("(max-width: 900px)").matches)
+      $("date-label").textContent =
+        new Intl.DateTimeFormat("en-CA", {
+          timeZone: "America/Vancouver",
+          weekday: "short",
+          month: "short",
+          day: "numeric",
+        }).format(new Date()) +
+        " · " +
+        greeting +
+        ", Ali";
+  }
+  document
+    .querySelector("[data-signout]")
+    ?.addEventListener("click", () => $("logout").click());
   if (page === "login") {
     await login();
     return;
