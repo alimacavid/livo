@@ -2065,3 +2065,7 @@ progress::-moz-progress-bar {
   font-size: 8px;
   padding: 2px 3px;
 }
+/* The deploy-preview review drawer otherwise covers the phone's More tab. */
+div[data-netlify-deploy-id][data-netlify-site-id] {
+  display: none !important;
+}
