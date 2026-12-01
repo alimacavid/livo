@@ -1,3 +1,4 @@
+import { keepSignedIn } from "./session-storage";
 import { renderNewBooking } from "./new-booking-form";
 import { icon } from "./icons";
 import {
@@ -38,6 +39,7 @@ const content = $("content"),
 const page = document.body.dataset.page!;
 let data: Data;
 let timer: ReturnType<typeof setInterval>;
+let loggingOut = false;
 // All customer/staff text is untrusted; escape it before HTML interpolation.
 const esc = (s: unknown) =>
   String(s ?? "").replace(
@@ -487,7 +489,7 @@ async function login() {
     location.replace("/");
     return;
   }
-  content.innerHTML = `<section class="panel login"><h2>Admin sign in</h2><p class="muted">Use your LIVO admin email and password.</p><form id="login-form"><label class="field">Email<input name="email" type="email" autocomplete="username" required/></label><label class="field">Password<input name="password" type="password" autocomplete="current-password" required/></label><button class="primary" type="submit">Sign in</button></form>${!["livoland.com", "www.livoland.com"].includes(location.hostname) ? '<p class="login-note"><a href="/admin?demo=1">Explore example data →</a><br/>Fixture mode makes no Supabase requests.</p>' : ""}</section>`;
+  content.innerHTML = `<section class="panel login"><h2>Admin sign in</h2><p class="muted">Use your LIVO admin email and password.</p><form id="login-form"><label class="field">Email<input name="email" type="email" autocomplete="username" required/></label><label class="field">Password<input name="password" type="password" autocomplete="current-password" required/></label><label class="login-remember"><input type="checkbox" name="remember" checked/>Keep me signed in</label><button class="primary" type="submit">Sign in</button></form>${!["livoland.com", "www.livoland.com"].includes(location.hostname) ? '<p class="login-note"><a href="/admin?demo=1">Explore example data →</a><br/>Fixture mode makes no Supabase requests.</p>' : ""}</section>`;
   feedback.textContent = "";
   content.hidden = false;
   const form = $("login-form") as HTMLFormElement;
@@ -498,6 +500,7 @@ async function login() {
     feedback.textContent = "Signing in…";
     const f = new FormData(form);
     try {
+      keepSignedIn(f.get("remember") === "on");
       const { data, error } = await db.auth.signInWithPassword({
         email: String(f.get("email")),
         password: String(f.get("password")),
@@ -571,17 +574,30 @@ async function boot() {
   }
   $("logout").hidden = false;
   $("logout").onclick = async () => {
+    if (loggingOut) return;
+    loggingOut = true;
+    if (!demo) {
+      const { error } = await db.auth.signOut({ scope: "local" });
+      if (error) {
+        loggingOut = false;
+        feedback.textContent = "Could not log out. Please try again.";
+        feedback.className = "error";
+        return;
+      }
+    }
     clearInterval(timer);
     content.hidden = true;
-    if (!demo) await db.auth.signOut({ scope: "local" });
     location.assign("/admin/login");
   };
   if (!demo)
     db.auth.onAuthStateChange((event, session) => {
-      if (event === "SIGNED_OUT" || (session && !isAdmin(session.user))) {
+      if (
+        !loggingOut &&
+        (event === "SIGNED_OUT" || (session && !isAdmin(session.user)))
+      ) {
         content.hidden = true;
         clearInterval(timer);
-        location.replace("/");
+        location.replace(event === "SIGNED_OUT" ? "/admin/login" : "/");
       }
     });
   data = await load();
