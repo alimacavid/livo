@@ -10,6 +10,7 @@
   color: #252132;
   background: #f5f4f8;
   font-synthesis: none;
+  font-weight: 400;
   --purple: #63358f;
   --muted: #625c6d;
   --line: #dedbe5;
@@ -20,6 +21,18 @@
 }
 body {
   margin: 0;
+}
+strong,
+b {
+  font-weight: 400;
+}
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  font-weight: 600;
 }
 a {
   color: var(--purple);
@@ -85,7 +98,7 @@ textarea:focus-visible {
 .brand {
   font-size: 26px;
   letter-spacing: -1px;
-  font-weight: 900;
+  font-weight: 400;
   text-decoration: none;
   color: var(--purple);
   display: flex;
@@ -97,6 +110,19 @@ textarea:focus-visible {
   letter-spacing: 2px;
   color: var(--muted);
 }
+.brand-logo {
+  display: flex;
+  align-items: center;
+  background: var(--purple);
+  border-radius: 6px;
+  padding: 4px;
+}
+.brand-logo img {
+  display: block;
+  width: 70px;
+  height: 30px;
+  object-fit: contain;
+}
 nav {
   display: flex;
   gap: 8px;
@@ -107,7 +133,7 @@ nav a {
   border-radius: 10px;
   text-decoration: none;
   color: var(--muted);
-  font-weight: 650;
+  font-weight: 400;
 }
 nav a[aria-current] {
   background: #eee7f5;
@@ -129,7 +155,7 @@ main {
   font-size: 11px;
   letter-spacing: 1.8px;
   color: var(--muted);
-  font-weight: 700;
+  font-weight: 400;
 }
 h1 {
   font-size: 32px;
@@ -177,12 +203,12 @@ small,
 }
 .hero-number {
   font-size: 42px;
-  font-weight: 750;
+  font-weight: 600;
   letter-spacing: -1.8px;
 }
 .hero-number small {
   font-size: 16px;
-  font-weight: 500;
+  font-weight: 400;
   letter-spacing: 0;
 }
 progress {
@@ -207,6 +233,7 @@ progress::-webkit-progress-value {
 .counts strong {
   display: block;
   font-size: 22px;
+  font-weight: 600;
 }
 .counts span {
   font-size: 12px;
@@ -221,12 +248,16 @@ progress::-webkit-progress-value {
 }
 .money-row strong {
   white-space: nowrap;
+  font-weight: 600;
+}
+.attention-row strong {
+  font-weight: 600;
 }
 .attention-row {
   font-size: 14px;
 }
 .attention-row a {
-  font-weight: 650;
+  font-weight: 400;
 }
 .section-head {
   display: flex;
@@ -257,7 +288,7 @@ progress::-webkit-progress-value {
   font-size: 14px;
 }
 .job-title {
-  font-weight: 700;
+  font-weight: 600;
   display: block;
   margin-bottom: 5px;
 }
@@ -270,7 +301,7 @@ progress::-webkit-progress-value {
   border-radius: 7px;
   padding: 5px 8px;
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 400;
   background: #eeeaf4;
   color: #563078;
   display: inline-block;
@@ -293,12 +324,12 @@ progress::-webkit-progress-value {
 }
 .amount {
   text-align: right;
-  font-weight: 750;
+  font-weight: 600;
 }
 .amount small {
   display: block;
   margin-top: 6px;
-  font-weight: 500;
+  font-weight: 400;
 }
 .call {
   min-height: 44px;
@@ -331,7 +362,7 @@ progress::-webkit-progress-value {
   margin: 16px 0;
 }
 label {
-  font-weight: 600;
+  font-weight: 400;
   font-size: 14px;
 }
 input,

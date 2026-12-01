@@ -1,8 +1,9 @@
 ---
 const { page } = Astro.props;
+import logoWhite from '../../assets/logo-footer.png';
 ---
 <header class="top">
-  <a class="brand" href="/admin">LIVO<span>ADMIN</span></a>
+  <a class="brand" href="/admin" aria-label="LIVO Admin"><span class="brand-logo"><img src={logoWhite.src} width="70" height="30" alt="LIVO" /></span><span>ADMIN</span></a>
   <nav aria-label="Admin navigation">
     <a data-nav href="/admin" aria-current={page==='today'?'page':undefined}>Today</a>
     <a data-nav href="/admin/bookings" aria-current={page.startsWith('booking')?'page':undefined}>Bookings</a>
