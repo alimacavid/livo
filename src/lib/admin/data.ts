@@ -113,6 +113,30 @@ export async function saveDetails(detail: Detail) {
   if (error) throw new Error(error.message);
 }
 
+export async function deleteBooking(id: string) {
+  if (demo) {
+    const b = memory!.bookings.find((b) => b.id === id);
+    if (!b || b.status !== "cancelled")
+      throw new Error("Only cancelled bookings can be deleted.");
+    memory!.bookings = memory!.bookings.filter((b) => b.id !== id);
+    saveDemo();
+    return;
+  }
+  if (!(await guard())) throw new Error("Admin session required.");
+  const { data, error } = await db
+    .from("bookings")
+    .delete()
+    .eq("id", id)
+    .eq("status", "cancelled")
+    .select("id")
+    .single();
+  if (error || !data)
+    throw new Error(
+      "Booking was not deleted. It must still be cancelled and the reviewed admin DELETE policy must be applied. " +
+        (error?.message || "No row was deleted."),
+    );
+}
+
 export async function createBooking(
   id: string,
   payload: NewBookingPayload,
