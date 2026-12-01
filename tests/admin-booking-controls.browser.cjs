@@ -247,7 +247,7 @@ const token =
       .getByRole("dialog")
       .getByRole("button", { name: "Delete permanently", exact: true })
       .click();
-    await page.waitForURL(/\/admin\/bookings\?tab=cancelled/);
+    await page.waitForURL(/\/admin\/bookings\/?\?tab=cancelled/);
     await page.locator("#content:not([hidden])").waitFor();
     assert(!rows.some((b) => b.id === id(3)));
     assert.deepEqual(errors, []);
@@ -263,3 +263,4 @@ const token =
   console.error(e);
   process.exit(1);
 });
+
