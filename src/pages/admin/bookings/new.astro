@@ -1,0 +1,16 @@
+---
+import AdminLayout from '../../../layouts/AdminLayout.astro';
+import { DIVISIONS, subAddons, TRAVEL_FEE } from '../../../data/services';
+const catalog = {
+  travelFee: TRAVEL_FEE,
+  services: DIVISIONS.flatMap(d=>d.subs.map(s=>({
+    id:d.id+'/'+s.slug,name:s.name,division:d.id,sub_service:s.slug,segment:d.segment,
+    tiers:s.tiers.map(t=>({id:t.id,name:t.name,price:t.price})),
+    addons:subAddons(d,s).map(a=>({id:a.id,name:a.name,price:a.price,unit:a.unit,qty:!!a.qty})),
+    times:d.times,
+  }))),
+};
+---
+<AdminLayout title="New booking" page="booking-new">
+  <script id="admin-service-catalog" type="application/json" set:html={JSON.stringify(catalog).replace(/</g,'\u003c')} />
+</AdminLayout>

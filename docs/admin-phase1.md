@@ -6,12 +6,13 @@ Static Astro pages inside the existing site. No adapter, server runtime, redirec
 
 1. **Back up first.** In the Supabase dashboard, confirm the project ID and a current restorable database backup. Export a separate logical backup if required by your backup process; record the restore instructions and test recovery in an isolated environment. Keep copies of existing schema/policies and private Storage objects separately as database backups do not contain the photo files. Do not proceed until satisfied with recovery.
 2. **Review existing schema.** Live already contains `bookings`, `customers`, `places` (including `home_details`), `login_codes`, and `customer_sessions`. Do not re-run old `0001`/`0002` migrations: their repository comments/history are older than the deployed schema. There are no changes to existing column definitions, existing Edge Functions, My LIVO sessions, or public booking behavior.
-3. **Run only the five new migrations, in order.** Review each file, then paste its complete SQL into the SQL Editor for this project, or apply via your controlled migration process. Each is transactional. Record completion; do not re-run completed files.
+3. **Run the admin migrations in order.** Review each file, then paste its complete SQL into the SQL Editor for this project, or apply via your controlled migration process. Each is transactional. Record completion; do not re-run completed files. If the first five are already applied, review and run only the new INSERT policy file for booking creation.
    1. `20261129003920_admin_phase1_staff.sql`
    2. `20261129004154_admin_phase1_customer_details.sql`
    3. `20261129004157_admin_phase1_booking_fields.sql`
    4. `20261129004201_admin_phase1_indexes.sql`
    5. `20261129004204_admin_phase1_policies.sql`
+   6. `20261201060548_admin_phase1_bookings_insert.sql`
 4. **Optionally seed staff.** Edit the three names, E.164 phone numbers, roles, and active flags in `supabase/seeds/admin_phase1_staff_examples.sql`. Run it once after migrations. It is deliberately outside migrations; it is not auto-run. Staff can later be maintained in the Supabase Table Editor. There is no Team screen.
 5. **Create your admin login.** In Supabase Authentication → Users, create your email/password user (confirm the email through the trusted dashboard flow). Then use the SQL Editor to assign trusted application metadata, replacing the UUID with your exact Auth user ID:
    ```sql
@@ -40,6 +41,18 @@ Static Astro pages inside the existing site. No adapter, server runtime, redirec
 
 Run `npm ci`, `npm run build`, and `node --test tests/admin-model.test.ts`. For local previews use `npm run dev -- --host 0.0.0.0`; on the same Wi-Fi open the printed LAN URL plus `/admin?demo=1`. The deploy preview is preferable for phone testing outside the LAN.
 
-For an isolated PostgreSQL migration/RLS test (never connects to Supabase), run `npm install --prefix validation/sql-runtime --no-package-lock @electric-sql/pglite@0.6.1`, then `node tests/admin-rls.cjs`. This bootstraps a minimal existing schema in memory, applies the five new migrations plus editable example seed there, and verifies admin writes, non-admin/anonymous denial, role/tag constraints, and forged user-metadata denial. It complements, rather than replaces, testing the owner's actual project after review.
+For an isolated PostgreSQL migration/RLS test (never connects to Supabase), run `npm install --prefix validation/sql-runtime --no-package-lock @electric-sql/pglite@0.6.1`, then `node tests/admin-rls.cjs`. This bootstraps a minimal existing schema in memory, applies the six admin migrations plus editable example seed there, and verifies admin writes, non-admin/anonymous denial, role/tag constraints, and forged user-metadata denial. It complements, rather than replaces, testing the owner's actual project after review.
 
 Database/RLS integration checks require the owner's applied migrations and controlled test accounts. No live mutation is needed for fixture UI tests. Do not run `supabase db push`, migration apply tools, or seed commands as part of an automated preview build.
+
+## Admin-created bookings
+
+`/admin/bookings/new` opens from Today, Bookings, and a customer page. A customer link prefills their contact details and a saved or previous address. Existing customer/place records are linked by normalized phone and matching saved address; the form never creates or edits My LIVO profiles.
+
+Service options, add-ons, times and suggested prices are serialized from `services.ts` at build time. The final price is editable and stored in whole CAD dollars, matching the existing integer `total` column. An explicit price-adjustment item reconciles catalogue line items with an overridden total. Quote-based services require an agreed price. Exact 24-hour times are stored with a Vancouver-time `scheduled_start_at`; recognized arrival windows retain their original label.
+
+Saving inserts directly into `bookings` as `kind = 'booking'`, `status = 'confirmed'`, and `is_paid = false`. It does not call the booking-confirmation Edge Function, Twilio or Resend. The new INSERT migration must be reviewed and applied manually before live creation works. Nothing in this branch applies SQL automatically. A stable UUID prevents duplicate bookings when retrying a request whose response was lost.
+
+Customer booking rows open the existing booking detail page. Cancellation is available from the row menu or the red button at the bottom of booking details; both require “Are you sure?” confirmation and send no notifications.
+
+Run `node --test tests/admin-model.test.ts tests/admin-new-booking.test.ts` for the 11 local model/validation tests. `node tests/admin-rls.cjs` now also verifies the new admin INSERT policy, including rejection of anonymous/non-admin users and forged user metadata, entirely in isolated PostgreSQL.

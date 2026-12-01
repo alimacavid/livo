@@ -28,11 +28,16 @@ const assert = require("node:assert/strict");
   );
   assert.equal((await db.query("select * from staff")).rows.length, 3);
   assert.equal((await db.query("select * from customers")).rows.length, 1);
+  const inserted = await db.query(
+    "insert into bookings(customer_phone,visit_date,kind,status,is_paid) values('+16045550102','2026-12-01','booking','confirmed',false) returning id,kind,status",
+  );
+  assert.equal(inserted.rows[0].kind, "booking");
+  assert.equal(inserted.rows[0].status, "confirmed");
   const lead = (await db.query("select id from staff limit 1")).rows[0].id;
-  await db.query("update bookings set crew_lead_id=$1,is_paid=true,status=$2", [
-    lead,
-    "in progress",
-  ]);
+  await db.query(
+    "update bookings set crew_lead_id=$1,is_paid=true,status=$2 where customer_phone='+16045550100'",
+    [lead, "in progress"],
+  );
   await db.exec(
     `insert into admin_customer_details(phone,notes,tags) values('+16045550100','Local test',array['Realtor']);`,
   );
@@ -64,6 +69,11 @@ const assert = require("node:assert/strict");
         `insert into staff(name,phone,role) values('Denied','+16045550199','crew')`,
       ),
     );
+    await assert.rejects(
+      db.exec(
+        "insert into bookings(customer_phone,visit_date,kind,status) values('+16045550199','2026-12-01','booking','confirmed')",
+      ),
+    );
     assert.equal(
       (await db.query(`update bookings set status='cancelled' returning id`))
         .rows.length,
@@ -72,6 +82,11 @@ const assert = require("node:assert/strict");
   }
   await db.exec("reset role;set role anon;");
   await assert.rejects(db.query("select * from staff"));
+  await assert.rejects(
+    db.exec(
+      "insert into bookings(customer_phone,visit_date) values('+16045550199','2026-12-01')",
+    ),
+  );
   await db.exec("reset role;");
   const enabled = (
     await db.query(
@@ -95,7 +110,7 @@ const assert = require("node:assert/strict");
   );
   await db.close();
   console.log(
-    "PASS: five migrations + optional seed in isolated PostgreSQL; admin writes, non-admin/anon denial, RLS and constraints",
+    "PASS: admin migrations + optional seed in isolated PostgreSQL; admin INSERT, non-admin/anon denial, RLS and constraints",
   );
 })().catch((e) => {
   console.error(e);

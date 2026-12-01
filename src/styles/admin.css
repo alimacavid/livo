@@ -1129,10 +1129,9 @@ progress::-webkit-progress-value {
 .jobs-header,
 .job {
   display: grid;
-  grid-template-columns: 30px minmax(120px, 1.25fr) minmax(
-      110px,
-      1.05fr
-    ) 82px minmax(110px, 1fr) 100px 100px 26px;
+  grid-template-columns:
+    30px minmax(120px, 1.25fr) minmax(110px, 1.05fr)
+    82px minmax(110px, 1fr) 100px 100px 26px;
   gap: 12px;
   align-items: center;
 }
@@ -1384,10 +1383,9 @@ progress::-webkit-progress-value {
   }
   .jobs-header,
   .job {
-    grid-template-columns: 32px minmax(160px, 1.3fr) minmax(
-        140px,
-        1.2fr
-      ) 100px minmax(140px, 1.1fr) 120px 120px 30px;
+    grid-template-columns:
+      32px minmax(160px, 1.3fr) minmax(140px, 1.2fr)
+      100px minmax(140px, 1.1fr) 120px 120px 30px;
     gap: 18px;
   }
   .job-title,
@@ -2068,4 +2066,199 @@ progress::-moz-progress-bar {
 /* The deploy-preview review drawer otherwise covers the phone's More tab. */
 div[data-netlify-deploy-id][data-netlify-site-id] {
   display: none !important;
+}
+.list-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 18px;
+}
+.new-booking-grid {
+  align-items: start;
+}
+.new-booking-grid .panel {
+  height: 100%;
+}
+.addon-fieldset {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  margin: 18px 0;
+  padding: 14px;
+}
+.addon-fieldset legend {
+  padding: 0 6px;
+  font-weight: 600;
+}
+.addon-choice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 52px;
+  border-bottom: 1px solid var(--line);
+  padding: 9px 0;
+  font-weight: 400;
+}
+.addon-choice:last-child {
+  border-bottom: 0;
+}
+.addon-choice > span {
+  min-width: 0;
+}
+.addon-choice small {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+}
+.addon-choice input[type="number"] {
+  width: 72px;
+  flex-shrink: 0;
+}
+.addon-choice input[type="checkbox"] {
+  width: 22px;
+  height: 22px;
+  min-height: 22px;
+  flex-shrink: 0;
+  accent-color: var(--purple);
+}
+.form-hint {
+  font-size: 12px;
+  line-height: 1.6;
+  color: #6d6279;
+}
+.create-booking-footer {
+  margin-top: 20px;
+}
+.create-booking-footer p {
+  margin-top: 0;
+}
+.create-booking-footer .actions {
+  margin: 0;
+}
+button.danger {
+  background: #b32b3d;
+  color: white;
+  border-color: #b32b3d;
+  min-height: 46px;
+}
+button.danger:hover {
+  background: #962236;
+  border-color: #962236;
+}
+button.danger:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.cancel-row {
+  border-top: 1px solid var(--line);
+  padding-top: 20px;
+  margin-top: 22px;
+}
+.job-menu .cancel-menu {
+  border: 0;
+  border-radius: 5px;
+  width: 100%;
+  min-height: 42px;
+  justify-content: flex-start;
+  color: #a72436;
+  background: white;
+  padding: 8px;
+}
+.job-menu .cancel-menu:hover {
+  background: #fff0f2;
+}
+.customer-bookings {
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: white;
+  overflow: hidden;
+}
+.customer-bookings-head,
+.customer-booking-row {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr) 130px 100px;
+  align-items: center;
+  gap: 16px;
+  padding: 17px 20px;
+}
+.customer-bookings-head {
+  background: #faf9fc;
+  color: var(--muted);
+  font-size: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.customer-booking-row {
+  color: #37313f;
+  text-decoration: none;
+  min-height: 66px;
+  border-bottom: 1px solid var(--line);
+}
+.customer-booking-row:last-child {
+  border-bottom: 0;
+}
+.customer-booking-row:hover {
+  background: #faf7fe;
+}
+.customer-booking-service {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.customer-booking-row .chip {
+  justify-self: start;
+}
+.customer-booking-row strong {
+  font-weight: 600;
+  justify-self: end;
+}
+@media (max-width: 1200px) {
+  .job .job-menu {
+    display: block;
+    position: absolute;
+    right: 8px;
+    top: 8px;
+    z-index: 5;
+  }
+  .job-menu summary {
+    min-height: 32px;
+    min-width: 28px;
+  }
+  .job .service {
+    padding-right: 24px;
+  }
+}
+@media (max-width: 900px) {
+  .new-booking-grid {
+    grid-template-columns: 1fr;
+  }
+  .cancel-row button {
+    width: 100%;
+  }
+  .customer-bookings-head {
+    display: none;
+  }
+  .customer-booking-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 10px;
+    padding: 16px;
+    font-size: 13px;
+  }
+  .customer-booking-row time {
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .customer-booking-service {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .customer-booking-row .chip {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+  }
+  .customer-booking-row strong {
+    grid-column: 2;
+    grid-row: 2;
+  }
+  .section-head > .new-booking {
+    flex-shrink: 0;
+  }
 }

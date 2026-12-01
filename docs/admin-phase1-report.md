@@ -10,12 +10,12 @@
 
 ## Files and behavior
 
-- Six static pages under `src/pages/admin/`: login, Today, bookings list/detail, customers list/detail.
+- Seven static pages under `src/pages/admin/`: login, Today, bookings list/detail, customers list/detail, and the new booking form.
 - Isolated admin layout/navigation/CSS and browser modules for Auth, RLS-protected data access, fixture mode, dashboard calculations, booking actions and customer history.
 - Today includes purple progress card/status counts, money, Needs attention, and job cards. Unpaid is labelled **Unpaid (all dates)**. Unknown historical payments remain separate.
-- Booking actions: status, crew assignment, date/window/agreed time, cancellation confirmation, paid/unpaid, internal notes. Customer search, addresses/history, paid total spent, notes and restricted tags.
+- Booking actions: create confirmed bookings without notifications, status, crew assignment, date/window/agreed time, cancellation confirmation, paid/unpaid, internal notes. Customer search, addresses/history, paid total spent, notes and restricted tags.
 - City-derived travel tags never double-charge the existing stored total. Vancouver service timezone and computed window/agreed-time lateness.
-- Five additive migration files, optional editable staff seed, and numbered setup instructions in `docs/admin-phase1.md`.
+- Six additive migration files, optional editable staff seed, and numbered setup instructions in `docs/admin-phase1.md`.
 - Pinned browser Supabase SDK in package files. No Netlify adapter, server endpoints, build-mode/config changes, or public-page source changes.
 
 ## Checks
@@ -23,8 +23,8 @@
 - Production build passed: Astro output and mode both `static`.
 - All 23 existing public HTML files compared byte-for-byte equal with a fresh production main `1d0a4dc` build. The final remote check detected a stale local main ref caused by the repo's branch-limited fetch configuration; the branch was aligned with actual current main and the comparison repeated.
 - Strict TypeScript check passed for all admin modules.
-- Six model tests passed: money/date/status logic, city/travel matching, customer reuse, lateness and trusted admin role.
-- Five migrations plus example seed passed in an isolated in-memory PostgreSQL instance using PGlite. Verified RLS, admin writes, anonymous/non-admin denial, forged user metadata denial and role/tag constraints. This did not connect to Supabase.
+- Eleven model/validation tests passed: money/date/status logic, city/travel matching, customer reuse, lateness and trusted admin role.
+- Six migrations plus example seed passed in an isolated in-memory PostgreSQL instance using PGlite. Verified RLS, admin writes, anonymous/non-admin denial, forged user metadata denial and role/tag constraints. This did not connect to Supabase.
 - Browser tests passed on all admin screens at 390px/1280px: no horizontal overflow, zero axe WCAG 2.2 AA violations, no JavaScript errors.
 - Fixture action tests passed: assignment, status, payment, rescheduling with Vancouver time, cancellation, internal notes, tags, reload persistence, customer search and booking tabs.
 - Fixture browsing made zero Supabase requests. Signed-out routes redirected to `/`. Mocked authenticated non-admin users (including forged `user_metadata.role`) redirected on all protected routes and login, without table requests.

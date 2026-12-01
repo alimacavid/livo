@@ -1,6 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { fixtures } from "./fixtures";
 import { isAdmin, type Booking, type Data, type Detail } from "./model";
+import type { NewBookingPayload } from "./new-booking";
 const production = ["livoland.com", "www.livoland.com"].includes(
   location.hostname,
 );
@@ -108,4 +109,43 @@ export async function saveDetails(detail: Detail) {
     .select("phone")
     .single();
   if (error) throw new Error(error.message);
+}
+
+export async function createBooking(
+  id: string,
+  payload: NewBookingPayload,
+): Promise<string> {
+  // Keep a stable UUID across retries so a lost response cannot create two jobs.
+  const row = { ...payload, id, kind: "booking", status: "confirmed" };
+  if (demo) {
+    const snapshot = await load();
+    if (!snapshot.bookings.some((b) => b.id === id))
+      snapshot.bookings.unshift({
+        ...row,
+        created_at: new Date().toISOString(),
+      });
+    saveDemo();
+    return id;
+  }
+  if (!(await guard())) throw new Error("Admin session required.");
+  const { data, error } = await db
+    .from("bookings")
+    .insert(row)
+    .select("id")
+    .single();
+  if (error?.code === "23505") {
+    const existing = await db
+      .from("bookings")
+      .select("id")
+      .eq("id", id)
+      .maybeSingle();
+    if (!existing.error && existing.data) return existing.data.id;
+  }
+  if (error?.code === "42501")
+    throw new Error(
+      "Booking creation was denied. Review and apply the separate admin INSERT policy migration, then sign in as an admin.",
+    );
+  if (error || !data)
+    throw new Error(error?.message || "No booking was created.");
+  return data.id;
 }

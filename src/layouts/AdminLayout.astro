@@ -13,6 +13,7 @@ const { title, page } = Astro.props;
   <main id="main">
    <header class="heading admin-header"><a class="brand mobile-brand" data-nav href="/admin" aria-label="LIVO Admin"><img src={logoWhite.src} width="94" height="40" alt="LIVO"/></a><div class="header-title"><h1 id="page-heading">{page==='today'?'Good afternoon, Ali':title}</h1><p id="date-label"></p></div><div class="header-tools"><label class="header-search"><Fragment set:html={icon('search')}/><input aria-label="Search customers, bookings, jobs (coming soon)" placeholder="Search customers, bookings, jobs" readonly title="Search coming soon"/></label><button class="icon-button mobile-search" disabled aria-label="Search (coming soon)"><Fragment set:html={icon('search')}/></button><button class="icon-button bell" disabled aria-label="Notifications (coming soon)" title="Notifications coming soon"><Fragment set:html={icon('bell')}/></button><button class="icon-button help" disabled aria-label="Help (coming soon)" title="Help coming soon"><Fragment set:html={icon('help')}/></button></div></header>
    <div id="environment" hidden></div><p id="feedback" role="status" aria-live="polite">Checking your session…</p><div id="content" hidden></div><noscript>JavaScript is required to sign in and use LIVO Admin.</noscript>
+   <slot />
   </main>
   <script>import '../lib/admin/app';</script>
 </body></html>
