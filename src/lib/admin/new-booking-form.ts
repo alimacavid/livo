@@ -1,0 +1,195 @@
+import { createBooking, adminHref } from "./data";
+import {
+  buildNewBooking,
+  suggestedPrice,
+  type AdminCatalog,
+  type NewBookingInput,
+} from "./new-booking";
+import {
+  customerRows,
+  history,
+  localParts,
+  money,
+  phone,
+  type Data,
+} from "./model";
+
+export function renderNewBooking(
+  data: Data,
+  helpers: {
+    escape: (value: unknown) => string;
+    link: (path: string, label: string, cls?: string) => string;
+    fromVancouver: (value: string) => string;
+  },
+) {
+  const esc = helpers.escape,
+    content = document.getElementById("content")!,
+    feedback = document.getElementById("feedback")!;
+  const catalog = JSON.parse(
+    document.getElementById("admin-service-catalog")!.textContent!,
+  ) as AdminCatalog;
+  const customerPhone = new URLSearchParams(location.search).get("customer");
+  const customer = customerPhone
+    ? customerRows(data).find((c) => c.phone === phone(customerPhone))
+    : undefined;
+  const savedPlace = customer?.id
+    ? data.places.find((p) => p.customer_id === customer.id)
+    : undefined;
+  const previous = customer
+    ? history(data, customer.phone, customer.id)[0]
+    : undefined;
+  const back = customer
+    ? `/admin/customers/detail?phone=${encodeURIComponent(customer.phone)}`
+    : "/admin/bookings";
+  content.innerHTML = `<div class="section-head"><p>${helpers.link(back, customer ? "← Customer" : "← Bookings")}</p></div><form id="new-booking-form"><div class="split new-booking-grid"><section class="panel"><h2>Customer & location</h2><label class="field">Customer name<input name="customer_name" autocomplete="name" required maxlength="120" value="${esc(customer?.name)}"/></label><label class="field">Phone<input name="customer_phone" type="tel" autocomplete="tel" required maxlength="30" value="${esc(customer?.phone)}"/></label><label class="field">Email (optional)<input name="customer_email" type="email" autocomplete="email" maxlength="200" value="${esc(customer?.email)}"/></label><label class="field">Address<input name="address" autocomplete="street-address" required maxlength="300" list="customer-addresses" value="${esc(savedPlace?.address || previous?.address)}"/></label><datalist id="customer-addresses">${
+    customer
+      ? data.places
+          .filter((p) => p.customer_id === customer.id)
+          .map(
+            (p) => `<option value="${esc(p.address)}">${esc(p.label)}</option>`,
+          )
+          .join("")
+      : ""
+  }</datalist><label class="field">Date<input name="visit_date" type="date" required value="${localParts().date}"/></label><label class="field">Time<input name="visit_time" required maxlength="80" list="admin-time-options" placeholder="Arrival window or 09:00"/></label><datalist id="admin-time-options"></datalist><p class="form-hint">Enter a 24-hour start time or choose the service’s arrival window. Times use Vancouver time.</p></section><section class="panel"><h2>Service & crew</h2><label class="field">Service<select name="service" id="new-service" required><option value="">Choose a service</option>${catalog.services.map((s) => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join("")}</select></label><label class="field">Service option<select name="tier" id="new-tier" required><option value="">Choose a service first</option></select></label><fieldset class="addon-fieldset"><legend>Add-ons</legend><div id="new-addons"><p class="muted">Choose a service to see available add-ons.</p></div></fieldset><label class="field">Total price (CAD)<input name="price" type="number" min="0" max="2147483647" step="1" required inputmode="numeric"/></label><p class="form-hint">Final whole-dollar total, including selected add-ons and travel. You can edit the suggested price.</p><p id="price-suggestion" class="form-hint" aria-live="polite"></p><label class="field">Crew lead<select name="crew"><option value="">Unassigned</option>${data.staff
+    .filter((s) => s.active)
+    .map(
+      (s) =>
+        `<option value="${esc(s.id)}">${esc(s.name)} · ${esc(s.role)}</option>`,
+    )
+    .join(
+      "",
+    )}</select></label><label class="field">Notes<textarea name="notes" maxlength="10000"></textarea></label></section></div><section class="panel create-booking-footer"><p>Saved as <strong>Confirmed</strong> and <strong>Unpaid</strong>. No SMS or email will be sent.</p><div class="actions"><button class="button new-booking" type="submit">Create booking</button>${helpers.link(back, "Back", "button")}</div></section></form>`;
+  const form = document.getElementById("new-booking-form") as HTMLFormElement;
+  const field = <
+    T extends HTMLInputElement | HTMLSelectElement = HTMLInputElement,
+  >(
+    name: string,
+  ) => form.elements.namedItem(name) as T;
+  const serviceSelect = field<HTMLSelectElement>("service"),
+    tierSelect = field<HTMLSelectElement>("tier"),
+    price = field("price");
+  const selected = () =>
+    catalog.services.find((s) => s.id === serviceSelect.value);
+  const quantities = () =>
+    Object.fromEntries(
+      (selected()?.addons || []).map((a, i) => {
+        const el = document.getElementById(
+          `new-addon-${i}`,
+        ) as HTMLInputElement;
+        return [a.id, a.qty ? Number(el.value) : el.checked ? 1 : 0];
+      }),
+    );
+  let overridden = false,
+    working = false;
+  const requestId = crypto.randomUUID();
+  const refreshPrice = () => {
+    const s = selected();
+    if (!s) return;
+    const total = suggestedPrice(
+      s,
+      tierSelect.value,
+      quantities(),
+      field("address").value,
+      catalog.travelFee,
+    );
+    if (!overridden) price.value = total === null ? "" : String(total);
+    document.getElementById("price-suggestion")!.textContent =
+      total === null
+        ? "Quote-based service: enter the agreed final total."
+        : `Catalogue suggestion: ${money(total)}${overridden ? " · Your entered total is retained." : ""}`;
+  };
+  serviceSelect.onchange = () => {
+    const s = selected();
+    overridden = false;
+    tierSelect.innerHTML = s
+      ? s.tiers
+          .map(
+            (t) =>
+              `<option value="${esc(t.id)}">${esc(t.name)}${t.price === null ? " · Agreed price" : ` · ${money(t.price)}`}</option>`,
+          )
+          .join("")
+      : '<option value="">Choose a service first</option>';
+    document.getElementById("new-addons")!.innerHTML = s?.addons.length
+      ? s.addons
+          .map(
+            (a, i) =>
+              `<label class="addon-choice" for="new-addon-${i}"><span>${esc(a.name)}<small>${money(a.price)} · ${esc(a.unit)}</small></span><input id="new-addon-${i}" aria-label="${esc(a.name)}${a.qty ? " quantity" : ""}" type="${a.qty ? "number" : "checkbox"}" ${a.qty ? 'min="0" max="99" step="1" value="0" inputmode="numeric"' : ""}/></label>`,
+          )
+          .join("")
+      : '<p class="muted">No add-ons for this service.</p>';
+    document.getElementById("admin-time-options")!.innerHTML = s
+      ? s.times
+          .map((t) => `<option value="${esc(t.id)}">${esc(t.sub)}</option>`)
+          .join("")
+      : "";
+    document
+      .querySelectorAll("#new-addons input")
+      .forEach((el) => el.addEventListener("input", refreshPrice));
+    refreshPrice();
+  };
+  tierSelect.onchange = refreshPrice;
+  field("address").addEventListener("input", refreshPrice);
+  price.addEventListener("input", () => {
+    overridden = true;
+    refreshPrice();
+  });
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    if (working) return;
+    const button = form.querySelector<HTMLButtonElement>(
+      "button[type=submit]",
+    )!;
+    try {
+      const input: NewBookingInput = {
+        name: field("customer_name").value,
+        phone: field("customer_phone").value,
+        email: field("customer_email").value,
+        address: field("address").value,
+        service: serviceSelect.value,
+        tier: tierSelect.value,
+        addons: quantities(),
+        date: field("visit_date").value,
+        time: field("visit_time").value.trim(),
+        price: price.value,
+        crew: field("crew").value,
+        notes: field("notes").value,
+      };
+      const linked = customerRows(data).find(
+        (c) => c.phone === phone(input.phone),
+      );
+      const place = linked?.id
+        ? data.places.find(
+            (p) =>
+              p.customer_id === linked.id &&
+              p.address.trim().toLowerCase() ===
+                input.address.trim().toLowerCase(),
+          )
+        : undefined;
+      const exactTime = /^([01]\d|2[0-3]):[0-5]\d$/.test(input.time);
+      const payload = buildNewBooking(input, catalog, {
+        activeCrewIds: data.staff.filter((s) => s.active).map((s) => s.id),
+        customerId: linked?.id,
+        placeId: place?.id,
+        scheduledStart: exactTime
+          ? helpers.fromVancouver(input.date + "T" + input.time)
+          : undefined,
+      });
+      working = true;
+      button.disabled = true;
+      button.textContent = "Saving…";
+      feedback.className = "";
+      feedback.textContent = "Saving booking…";
+      const id = await createBooking(requestId, payload);
+      location.assign(
+        adminHref("/admin/bookings/detail?id=" + encodeURIComponent(id)),
+      );
+    } catch (error) {
+      working = false;
+      button.disabled = false;
+      button.textContent = "Create booking";
+      feedback.className = "error";
+      feedback.textContent = (error as Error).message;
+      feedback.scrollIntoView({ block: "nearest" });
+    }
+  };
+}
