@@ -128,6 +128,23 @@ export function localParts(now = new Date()) {
     minutes: +get("hour") * 60 + +get("minute"),
   };
 }
+
+// visit_date is a Postgres DATE (YYYY-MM-DD), not an instant. Compare its
+// calendar string directly with today's calendar date in America/Vancouver.
+export function bookingMatchesTab(
+  booking: Booking,
+  tab: string,
+  today: string,
+) {
+  if (tab === "all") return true;
+  if (tab === "cancelled") return booking.status === "cancelled";
+  if (tab === "quotes") return booking.kind === "quote";
+  if (booking.kind !== "booking" || booking.status === "cancelled")
+    return false;
+  return tab === "past"
+    ? booking.visit_date < today
+    : booking.visit_date >= today;
+}
 // Arrival windows come from the site's service catalogue. Unknown windows need an agreed time.
 const END_MINUTES: Record<string, number> = {
   Morning: 630,

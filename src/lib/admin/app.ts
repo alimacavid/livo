@@ -24,6 +24,7 @@ import {
   customerRows,
   history,
   isAdmin,
+  bookingMatchesTab,
   type Booking,
   type Data,
 } from "./model";
@@ -198,7 +199,8 @@ function bookingList() {
       "",
     )}</select></label><label>Payment<select id="payment"><option value="">All payments</option><option value="unpaid">Unpaid (all dates)</option><option value="paid">Paid</option><option value="unknown">Unknown</option></select></label></div><p id="result-count" class="muted" role="status"></p><div id="results"></div>`;
   const p = new URLSearchParams(location.search);
-  if (p.has("unpaid")) {
+  let shortcutPayment = p.has("unpaid");
+  if (shortcutPayment) {
     activeTab = "all";
     ($("payment") as HTMLSelectElement).value = "unpaid";
     content
@@ -213,22 +215,7 @@ function bookingList() {
       today = localParts().date;
     const rows = data.bookings
       .filter((b) => {
-        const category =
-          activeTab === "all"
-            ? true
-            : activeTab === "cancelled"
-              ? b.status === "cancelled"
-              : activeTab === "quotes"
-                ? b.kind === "quote" &&
-                  !["cancelled", "completed"].includes(b.status)
-                : activeTab === "past"
-                  ? b.kind === "booking" &&
-                    b.status !== "cancelled" &&
-                    (b.visit_date < today || b.status === "completed")
-                  : b.kind === "booking" &&
-                    b.status !== "cancelled" &&
-                    b.status !== "completed" &&
-                    b.visit_date >= today;
+        const category = bookingMatchesTab(b, activeTab, today);
         return (
           category &&
           (!from || b.visit_date >= from) &&
@@ -257,15 +244,28 @@ function bookingList() {
     (b) =>
       (b.onclick = () => {
         activeTab = b.dataset.tab!;
+        // The attention-card shortcut must not silently constrain a tab chosen
+        // afterwards. Legacy NULL payments would otherwise hide all 32 rows.
+        if (shortcutPayment) {
+          ($("payment") as HTMLSelectElement).value = "";
+          shortcutPayment = false;
+        }
+        const url = new URL(location.href);
+        url.searchParams.delete("unpaid");
+        url.searchParams.set("tab", activeTab);
+        window.history.replaceState(window.history.state, "", url);
         content
           .querySelectorAll("[data-tab]")
           .forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
         filter();
       }),
   );
-  content
-    .querySelectorAll("input,select")
-    .forEach((el) => el.addEventListener("change", filter));
+  content.querySelectorAll("input,select").forEach((el) =>
+    el.addEventListener("change", () => {
+      if (el.id === "payment") shortcutPayment = false;
+      filter();
+    }),
+  );
   filter();
 }
 function bookingDetail() {
