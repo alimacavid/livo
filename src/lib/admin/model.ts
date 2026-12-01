@@ -210,6 +210,7 @@ const END_MINUTES: Record<string, number> = {
   "Late Turnover": 960,
 };
 export function lateMinutes(b: Booking, now = new Date()) {
+  if (b.visit_date !== localParts(now).date) return 0;
   if (b.kind !== "booking" || !["pending", "confirmed"].includes(b.status))
     return 0;
   const start = bookingStartTime(b);
@@ -265,6 +266,33 @@ export function city(address: string | null | undefined = "") {
 export function travel(address?: string | null) {
   const c = city(address);
   return !c ? null : NO_FEE_CITIES.includes(c) ? 0 : 35;
+}
+export function priceBreakdown(b: Booking) {
+  const items = bookingItems(b.items);
+  const hasTravel = items.some((i) => /^travel fee$/i.test(i.svcName));
+  const hasDiscount = items.some((i) =>
+    /discount/i.test(i.svcName + " " + i.group),
+  );
+  const fee = hasTravel ? 0 : b.kind === "booking" ? travel(b.address) : null;
+  const itemsTotal = items.reduce(
+    (sum, i) => sum + (Number.isFinite(i.price) ? i.price : 0),
+    0,
+  );
+  // Owner-verified historical rule: stored total is the rounded discounted
+  // amount. Recover the saved discount rather than recomputing current prices.
+  // Zero-total test records remain discrepancies, never a 100% discount.
+  const showDiscount = !!b.first_time_discount && !hasDiscount && b.total > 0;
+  const discount = showDiscount ? Math.max(0, itemsTotal - b.total) : 0;
+  const subtotal = itemsTotal + (fee ?? 0) - discount;
+  return {
+    items,
+    hasTravel,
+    fee,
+    showDiscount,
+    discount,
+    missingPrices: items.some((i) => !Number.isFinite(i.price)),
+    difference: Math.round((b.total - subtotal) * 100) / 100,
+  };
 }
 export function dashboard(bookings: Booking[], now = new Date()) {
   const today = localParts(now).date;
