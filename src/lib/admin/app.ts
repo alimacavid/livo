@@ -75,7 +75,7 @@ content.addEventListener("click", async (event) => {
     (deleting ? booking.status !== "cancelled" : booking.status === "cancelled")
   )
     return;
-  if (!(await confirmBooking(deleting))) return;
+  if (!(await confirmBooking(booking, deleting))) return;
   button.disabled = true;
   feedback.className = "";
   feedback.textContent = deleting ? "Deleting booking…" : "Cancelling booking…";
@@ -375,7 +375,7 @@ function bookingDetail() {
     if (
       status === "cancelled" &&
       b.status !== "cancelled" &&
-      !(await confirmBooking())
+      !(await confirmBooking(b))
     )
       return;
     const paid = String(f.get("payment"));
@@ -404,7 +404,7 @@ function bookingDetail() {
   };
   if ($("cancel"))
     $("cancel").onclick = async () => {
-      if (await confirmBooking())
+      if (await confirmBooking(b))
         await mutation(form, () =>
           updateBooking(b.id, { status: "cancelled" }),
         );

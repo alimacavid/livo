@@ -2313,3 +2313,7 @@ button.danger:disabled {
 .price-difference {
   color: #a42331;
 }
+.booking-confirm button[value="back"] {
+  border-color: var(--purple);
+  color: var(--purple);
+}

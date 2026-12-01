@@ -1,12 +1,21 @@
+import { bookingServiceName, type Booking } from "./model";
 // Native modal dialog provides focus containment and makes the page inert.
-export function confirmBooking(deleting = false): Promise<boolean> {
+export function confirmBooking(
+  booking: Booking,
+  deleting = false,
+): Promise<boolean> {
   return new Promise((resolve) => {
     const previous = document.activeElement as HTMLElement | null;
     const dialog = document.createElement("dialog");
     dialog.className = "booking-confirm";
     dialog.setAttribute("aria-labelledby", "confirm-title");
-    dialog.setAttribute("aria-describedby", "confirm-description");
-    dialog.innerHTML = `<form method="dialog"><h2 id="confirm-title">${deleting ? "Delete permanently?" : "Are you sure?"}</h2><p id="confirm-description">${deleting ? "This permanently deletes the cancelled booking. This cannot be undone." : "This will cancel this booking. No SMS or email will be sent."}</p>${deleting ? '<label class="field">Type DELETE to confirm<input name="confirmation" autocomplete="off" spellcheck="false"/></label>' : ""}<div class="actions"><button type="submit" value="back" autofocus>Go back</button><button type="submit" class="danger" value="confirm" ${deleting ? "disabled" : ""}>${deleting ? "Delete permanently" : "Cancel booking"}</button></div></form>`;
+    dialog.setAttribute(
+      "aria-describedby",
+      "confirm-booking confirm-description",
+    );
+    dialog.innerHTML = `<form method="dialog"><h2 id="confirm-title">${deleting ? "Delete permanently?" : "Cancel this booking?"}</h2><p id="confirm-booking"></p><p id="confirm-description">${deleting ? "This permanently deletes the cancelled booking. This cannot be undone." : "This will cancel this booking. No SMS or email will be sent."}</p>${deleting ? '<label class="field">Type DELETE to confirm<input name="confirmation" autocomplete="off" spellcheck="false"/></label>' : ""}<div class="actions"><button type="submit" value="back" autofocus>Keep booking</button><button type="submit" class="danger" value="confirm" ${deleting ? "disabled" : ""}>${deleting ? "Delete permanently" : "Yes, cancel"}</button></div></form>`;
+    dialog.querySelector("#confirm-booking")!.textContent =
+      `${booking.customer_name} · ${bookingServiceName(booking)} · ${booking.visit_date}`;
     document.body.append(dialog);
     if (deleting)
       dialog.querySelector("input")!.oninput = (event) => {

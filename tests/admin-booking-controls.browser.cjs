@@ -164,14 +164,21 @@ const token =
     await page.locator('[data-cancel-booking="' + id(1) + '"]').click();
     await auditDialog();
     await page
+      .getByRole("heading", { name: "Cancel this booking?", exact: true })
+      .waitFor();
+    assert.equal(
+      await page.locator("#confirm-booking").innerText(),
+      "Example Customer · House Cleaning · 2026-11-29",
+    );
+    await page
       .getByRole("dialog")
-      .getByRole("button", { name: "Go back" })
+      .getByRole("button", { name: "Keep booking" })
       .click();
     assert.equal(patches, 0);
     await page.locator('[data-cancel-booking="' + id(1) + '"]').click();
     await page
       .getByRole("dialog")
-      .getByRole("button", { name: "Cancel booking", exact: true })
+      .getByRole("button", { name: "Yes, cancel", exact: true })
       .click();
     await page.getByText("Booking cancelled.", { exact: true }).waitFor();
     assert.equal(patches, 1);
@@ -192,7 +199,7 @@ const token =
       .click();
     await page
       .getByRole("dialog")
-      .getByRole("button", { name: "Cancel booking", exact: true })
+      .getByRole("button", { name: "Yes, cancel", exact: true })
       .click();
     await page.locator("[data-delete-booking]").waitFor();
     assert.equal(patches, 2);
@@ -263,4 +270,3 @@ const token =
   console.error(e);
   process.exit(1);
 });
-
