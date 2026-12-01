@@ -45,12 +45,12 @@ export type Staff = {
 export type Booking = {
   id: string;
   created_at: string;
-  customer_id?: string;
-  place_id?: string;
+  customer_id?: string | null;
+  place_id?: string | null;
   customer_name: string;
   customer_phone: string;
   customer_email: string;
-  address?: string;
+  address?: string | null;
   visit_date: string;
   visit_time: string;
   items: {
@@ -63,15 +63,18 @@ export type Booking = {
   total: number;
   status: string;
   kind: string;
-  division?: string;
-  sub_service?: string;
-  tier?: string;
-  notes?: string;
-  access_notes?: string;
-  description?: string;
-  photos?: string[];
+  first_time_discount?: boolean;
+  segment?: string | null;
+  division?: string | null;
+  sub_service?: string | null;
+  tier?: string | null;
+  business_name?: string | null;
+  notes?: string | null;
+  access_notes?: string | null;
+  description?: string | null;
+  photos?: string[] | null;
   crew_lead_id?: string | null;
-  admin_notes?: string;
+  admin_notes?: string | null;
   is_paid?: boolean | null;
   paid_at?: string | null;
   scheduled_start_at?: string | null;
@@ -99,11 +102,63 @@ export type Data = {
   details: Detail[];
 };
 export const money = (n: number) =>
-  new Intl.NumberFormat("en-CA", {
-    style: "currency",
-    currency: "CAD",
-    maximumFractionDigits: 0,
-  }).format(n);
+  Number.isFinite(n)
+    ? new Intl.NumberFormat("en-CA", {
+        style: "currency",
+        currency: "CAD",
+        maximumFractionDigits: 0,
+      }).format(n)
+    : "Unknown";
+
+// jsonb is not guaranteed to contain the current website's item format. These
+// are display adapters only: raw bookings and database values stay unchanged.
+export function bookingItems(value: unknown): Booking["items"] {
+  const entries = Array.isArray(value)
+    ? value
+    : value && typeof value === "object"
+      ? [value]
+      : [];
+  return entries.map((value) => {
+    const item =
+      value && typeof value === "object"
+        ? (value as Record<string, unknown>)
+        : {};
+    const text = (value: unknown) =>
+      typeof value === "string" ? value.trim() : "";
+    return {
+      svcName: text(item.svcName) || text(item.name) || "Unknown service item",
+      group: text(item.group),
+      size: text(item.size),
+      freq: text(item.freq),
+      price:
+        typeof item.price === "number" && Number.isFinite(item.price)
+          ? item.price
+          : Number.NaN,
+    };
+  });
+}
+export function bookingServiceName(booking: Booking) {
+  const item = bookingItems(booking.items).find(
+    (i) =>
+      ![
+        "Travel fee",
+        "Admin price adjustment",
+        "Unknown service item",
+      ].includes(i.svcName),
+  );
+  return (
+    item?.svcName ||
+    (typeof booking.sub_service === "string" && booking.sub_service) ||
+    (typeof booking.division === "string" && booking.division) ||
+    "Unknown service"
+  );
+}
+export function bookingStartTime(booking: Pick<Booking, "scheduled_start_at">) {
+  const value = booking.scheduled_start_at;
+  if (typeof value !== "string" || !value) return null;
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) ? date : null;
+}
 export function phone(value: string) {
   const d = value.replace(/\D/g, "");
   return d.length === 10
@@ -157,11 +212,8 @@ const END_MINUTES: Record<string, number> = {
 export function lateMinutes(b: Booking, now = new Date()) {
   if (b.kind !== "booking" || !["pending", "confirmed"].includes(b.status))
     return 0;
-  if (b.scheduled_start_at)
-    return Math.max(
-      0,
-      Math.floor((+now - +new Date(b.scheduled_start_at)) / 60000),
-    );
+  const start = bookingStartTime(b);
+  if (start) return Math.max(0, Math.floor((+now - +start) / 60000));
   const p = localParts(now),
     end = END_MINUTES[b.visit_time];
   if (end === undefined) return 0;
@@ -170,14 +222,16 @@ export function lateMinutes(b: Booking, now = new Date()) {
   return Math.max(0, Math.floor(days * 1440 + p.minutes - end));
 }
 export function timeKnown(b: Booking) {
-  return !!b.scheduled_start_at || END_MINUTES[b.visit_time] !== undefined;
+  return !!bookingStartTime(b) || END_MINUTES[b.visit_time] !== undefined;
 }
 export function timeOrder(b: Booking) {
-  return b.scheduled_start_at
-    ? localParts(new Date(b.scheduled_start_at)).minutes
+  const start = bookingStartTime(b);
+  return start
+    ? localParts(start).minutes
     : (END_MINUTES[b.visit_time] ?? 1440);
 }
-export function city(address = "") {
+export function city(address: string | null | undefined = "") {
+  if (typeof address !== "string") return "";
   const text = address.toLowerCase().replace(/\./g, "").replace(/\s+/g, " ");
   const known = [...NO_FEE_CITIES, ...OTHER_CITIES]
     .sort((a, b) => b.length - a.length)
@@ -208,7 +262,7 @@ export function city(address = "") {
       ) || ""
   );
 }
-export function travel(address?: string) {
+export function travel(address?: string | null) {
   const c = city(address);
   return !c ? null : NO_FEE_CITIES.includes(c) ? 0 : 35;
 }

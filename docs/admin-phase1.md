@@ -56,3 +56,23 @@ Saving inserts directly into `bookings` as `kind = 'booking'`, `status = 'confir
 Customer booking rows open the existing booking detail page. Cancellation is available from the row menu or the red button at the bottom of booking details; both require “Are you sure?” confirmation and send no notifications.
 
 Run `node --test tests/admin-model.test.ts tests/admin-new-booking.test.ts` for the 11 local model/validation tests. `node tests/admin-rls.cjs` now also verifies the new admin INSERT policy, including rejection of anonymous/non-admin users and forged user metadata, entirely in isolated PostgreSQL.
+
+## Nullable booking response regression
+
+Legacy records can have NULL address, division, sub-service, crew, notes, payment state and agreed start. They are not rejected or passed through new-booking validation. The previous city display helper assumed the nullable address was a string and threw while rendering the list. A failed row could leave the previous zero result count visible.
+
+The display helpers now accept null/unknown optional metadata and JSON item shapes. Payment NULL remains Unknown, Morning remains a valid arrival-window label, and unknown windows show Time needed. Each booking is retained even if optional display details fail; the list shows both matching and loaded record counts.
+
+`tests/fixtures/booking-live-row.json` contains synthetic contact values with the full database response shape. Run `node --test tests/admin-model.test.ts tests/admin-new-booking.test.ts tests/admin-booking-tabs.test.ts tests/admin-live-records.test.ts` for the 19 model/validation regressions.
+
+The browser regression explicitly uses the **non-demo Auth/REST loading path**: it intercepts Auth and REST HTTP responses, returns 32 full-shape rows with HTTP 200 and `content-range: 0-31/32`, and verifies Past 31, Cancelled 1, all row IDs, payment Unknown, nullable metadata, booking detail navigation, and phone/desktop accessibility. It never contacts live Supabase or performs writes.
+
+Optional local browser setup (in a separate terminal, run the site preview on port 4328 first):
+
+```powershell
+npm install --prefix validation/browser-runtime --no-package-lock playwright@1.62.1 axe-core@4.10.3
+node validation/browser-runtime/node_modules/playwright/cli.js install chromium
+node tests/admin-live-bookings.browser.cjs
+```
+
+Set `ADMIN_BASE` to the deploy-preview origin to run the same intercepted-response regression against deployed assets. Optional `LIVO_PLAYWRIGHT_MODULE`, `LIVO_CHROME_PATH`, and `LIVO_AXE_PATH` environment variables can select an existing browser runtime. No admin credentials are needed; the synthetic session is used only with intercepted Auth responses.

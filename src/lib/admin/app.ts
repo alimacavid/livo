@@ -25,6 +25,9 @@ import {
   history,
   isAdmin,
   bookingMatchesTab,
+  bookingItems,
+  bookingServiceName,
+  bookingStartTime,
   type Booking,
   type Data,
 } from "./model";
@@ -124,38 +127,45 @@ function chip(b: Booking) {
 }
 
 function service(b: Booking) {
-  return (
-    b.items?.find((i) => i.svcName !== "Travel fee")?.svcName ||
-    b.sub_service ||
-    b.division ||
-    "Service"
-  );
+  return bookingServiceName(b);
 }
 function job(b: Booking, index = 1) {
   const lead = data.staff.find((s) => s.id === b.crew_lead_id),
     late = lateMinutes(b),
     fee = travel(b.address);
-  const time = b.scheduled_start_at
+  const start = bookingStartTime(b);
+  const time = start
     ? new Intl.DateTimeFormat("en-CA", {
         timeZone: "America/Vancouver",
         hour: "numeric",
         minute: "2-digit",
-      }).format(new Date(b.scheduled_start_at))
-    : b.visit_time;
-  const glyph = b.division?.includes("junk")
+      }).format(start)
+    : (typeof b.visit_time === "string" && b.visit_time) || "Time needed";
+  const division = typeof b.division === "string" ? b.division : "";
+  const glyph = division.includes("junk")
     ? "truck"
-    : b.division?.includes("commercial")
+    : division.includes("commercial")
       ? "building"
-      : b.division?.includes("airbnb")
+      : division.includes("airbnb")
         ? "key"
-        : b.division?.includes("detail")
+        : division.includes("detail")
           ? "sparkles"
           : "broom";
-  return `<article class="job" role="row"><div class="job-number" role="cell"><span>${index}</span></div><div class="service" role="cell"><span class="service-glyph">${icon(glyph)}</span><div>${link(detailPath(b), esc(service(b)), "job-title")}<div class="chips">${fee === 35 ? '<span class="chip travel-chip">+$35 travel</span>' : fee === null ? '<span class="chip gray">Check city</span>' : ""}${b.kind === "quote" ? '<span class="chip gray">Quote request</span>' : ""}</div></div></div><div class="job-customer" role="cell"><span>${esc(b.customer_name)}</span><small>${esc(city(b.address) || "Check city")}</small></div><div class="timing" role="cell"><strong>${esc(time)}</strong><small class="job-date">${esc(b.visit_date)}</small>${!timeKnown(b) ? '<span class="chip amber">Time needed</span>' : ""}</div><div class="crew" role="cell"><div class="crew-line">${icon("person", "crew-person")}<span class="crew-label">Crew:</span><span class="${lead ? "" : "unassigned"}">${esc(lead?.name || "Unassigned")}</span>${lead ? `<a class="call" href="tel:${esc(phone(lead.phone))}" aria-label="Call ${esc(lead.name)}">${icon("phone")}</a>` : ""}</div>${late ? `<span class="late-tag">${icon("alert")}${late} min late</span>` : ""}</div><div class="job-status" role="cell">${chip(b)}</div><div class="amount" role="cell"><strong>${b.kind === "quote" ? "Quote" : money(b.total)}</strong><span class="chip payment-chip ${b.is_paid === true ? "green" : b.is_paid === false ? "red" : "gray"}">${b.is_paid === true ? "Paid" : b.is_paid === false ? "Unpaid" : "Unknown"}</span></div><div class="job-menu" role="cell"><details><summary aria-label="Booking options for ${esc(b.customer_name)}">${icon("more")}</summary><div>${link(detailPath(b), "Open booking")}${b.status !== "cancelled" ? `<button type="button" class="cancel-menu" data-cancel-booking="${esc(b.id)}">Cancel</button>` : ""}</div></details></div></article>`;
+  return `<article class="job" role="row" data-booking-id="${esc(b.id)}"><div class="job-number" role="cell"><span>${index}</span></div><div class="service" role="cell"><span class="service-glyph">${icon(glyph)}</span><div>${link(detailPath(b), esc(service(b)), "job-title")}<div class="chips">${fee === 35 ? '<span class="chip travel-chip">+$35 travel</span>' : fee === null ? '<span class="chip gray">Check city</span>' : ""}${b.kind === "quote" ? '<span class="chip gray">Quote request</span>' : ""}</div></div></div><div class="job-customer" role="cell"><span>${esc(b.customer_name)}</span><small>${esc(city(b.address) || "Unknown area")}</small></div><div class="timing" role="cell"><strong>${esc(time)}</strong><small class="job-date">${esc(b.visit_date)}</small>${!timeKnown(b) ? '<span class="chip amber">Time needed</span>' : ""}</div><div class="crew" role="cell"><div class="crew-line">${icon("person", "crew-person")}<span class="crew-label">Crew:</span><span class="${lead ? "" : "unassigned"}">${esc(lead?.name || (b.crew_lead_id ? "Unknown crew" : "Unassigned"))}</span>${lead ? `<a class="call" href="tel:${esc(phone(lead.phone))}" aria-label="Call ${esc(lead.name)}">${icon("phone")}</a>` : ""}</div>${late ? `<span class="late-tag">${icon("alert")}${late} min late</span>` : ""}</div><div class="job-status" role="cell">${chip(b)}</div><div class="amount" role="cell"><strong>${b.kind === "quote" ? "Quote" : money(b.total)}</strong><span class="chip payment-chip ${b.is_paid === true ? "green" : b.is_paid === false ? "red" : "gray"}">${b.is_paid === true ? "Paid" : b.is_paid === false ? "Unpaid" : "Unknown"}</span></div><div class="job-menu" role="cell"><details><summary aria-label="Booking options for ${esc(b.customer_name)}">${icon("more")}</summary><div>${link(detailPath(b), "Open booking")}${b.status !== "cancelled" ? `<button type="button" class="cancel-menu" data-cancel-booking="${esc(b.id)}">Cancel</button>` : ""}</div></details></div></article>`;
+}
+function renderJob(b: Booking, index: number) {
+  try {
+    return job(b, index);
+  } catch (error) {
+    // A bad optional field must not suppress this row, let alone the whole list.
+    // Do not log the customer payload. Keep the original ID available to open.
+    console.error("Could not display optional booking details", b.id, error);
+    return `<article class="job" role="row" data-booking-id="${esc(b.id)}"><div class="job-number" role="cell"><span>${index}</span></div><div class="service" role="cell">${link(detailPath(b), "Unknown service", "job-title")}<span class="chip amber">Some details unavailable</span></div><div class="job-customer" role="cell">${esc(b.customer_name || "Unknown customer")}</div><div class="timing" role="cell">Time needed</div><div class="crew" role="cell">Unknown crew</div><div class="job-status" role="cell"><span class="chip gray">Unknown</span></div><div class="amount" role="cell"><strong>${money(b.total)}</strong><span class="chip gray">Unknown</span></div><div class="job-menu" role="cell">${link(detailPath(b), "Open booking")}</div></article>`;
+  }
 }
 function jobs(rows: Booking[]) {
   return rows.length
-    ? `<div class="job-table" role="table" aria-label="Jobs"><div class="jobs-header" role="row">${["#", "Service", "Customer / Location", "Time", "Crew Lead", "Status", "Amount", "Options"].map((h, i) => `<span role="columnheader" class="${i === 7 ? "sr-only" : ""}">${h}</span>`).join("")}</div><div class="jobs" role="rowgroup">${rows.map((b, i) => job(b, i + 1)).join("")}</div></div>`
+    ? `<div class="job-table" role="table" aria-label="Jobs"><div class="jobs-header" role="row">${["#", "Service", "Customer / Location", "Time", "Crew Lead", "Status", "Amount", "Options"].map((h, i) => `<span role="columnheader" class="${i === 7 ? "sr-only" : ""}">${h}</span>`).join("")}</div><div class="jobs" role="rowgroup">${rows.map((b, i) => renderJob(b, i + 1)).join("")}</div></div>`
     : '<p class="empty">No jobs to show.</p>';
 }
 function today() {
@@ -223,7 +233,7 @@ function bookingList() {
           (!s || service(b) === s) &&
           (!pay ||
             (b.kind === "booking" &&
-              b.status !== "cancelled" &&
+              (activeTab !== "all" || b.status !== "cancelled") &&
               (pay === "paid"
                 ? b.is_paid === true
                 : pay === "unpaid"
@@ -236,9 +246,9 @@ function bookingList() {
           a.visit_date.localeCompare(b.visit_date) ||
           a.visit_time.localeCompare(b.visit_time),
       );
-    $("results").innerHTML = jobs(rows);
     $("result-count").textContent =
-      `${rows.length} results${activeTab === "all" ? " · All dates and categories" : ""}`;
+      `${rows.length} results · ${data.bookings.length} loaded${activeTab === "all" ? " · All dates and categories" : ""}`;
+    $("results").innerHTML = jobs(rows);
   };
   content.querySelectorAll<HTMLButtonElement>("[data-tab]").forEach(
     (b) =>
@@ -275,7 +285,16 @@ function bookingDetail() {
     content.innerHTML = '<p class="empty">Booking not found.</p>';
     return;
   }
-  content.innerHTML = `<p>${link("/admin/bookings", "← Bookings")}</p><div class="split"><div class="stack"><section class="panel"><h2>${esc(service(b))}</h2><div class="chips">${chip(b)}${b.kind === "quote" ? '<span class="chip">Quote request</span>' : ""}</div><dl class="detail-list"><dt>Customer</dt><dd>${link(customerPath(b.customer_phone), esc(b.customer_name))}<br/><a href="tel:${esc(phone(b.customer_phone))}">${esc(b.customer_phone)}</a><br/>${b.customer_email ? `<a href="mailto:${esc(encodeURIComponent(b.customer_email))}">${esc(b.customer_email)}</a>` : "<span class=muted>No email provided</span>"}</dd><dt>Address</dt><dd>${esc(b.address || "Not supplied")}</dd><dt>Service</dt><dd>${esc([b.division, b.sub_service, b.tier].filter(Boolean).join(" · "))}</dd><dt>Visit</dt><dd>${esc(b.visit_date)} · ${esc(b.visit_time)}</dd><dt>Access notes</dt><dd>${esc(b.access_notes || "None")}</dd><dt>Booking notes</dt><dd>${esc(b.notes || "None")}</dd><dt>Quote details</dt><dd>${esc(b.description || "None")}${b.photos?.length ? `<p>${b.photos.length} photo(s) stored privately.</p>` : ""}</dd></dl></section><section class="panel"><h2>Service & add-ons</h2>${b.items.map((i) => `<div class="line-item"><span>${esc(i.svcName)}<br/><small>${esc([i.group, i.size, i.freq].filter(Boolean).join(" · "))}</small></span><strong>${money(i.price)}</strong></div>`).join("")}<div class="money-row"><strong>Stored total</strong><strong>${b.kind === "quote" ? "Quote pending" : money(b.total)}</strong></div><p class="muted">${travel(b.address) === 35 ? "+$35 travel applies. Any existing travel line is already included in the stored total." : travel(b.address) === 0 ? "No travel fee for this city." : "Check city before confirming travel."}</p></section></div><section class="panel"><h2>Manage booking</h2><form id="booking-form"><label class="field">Status<select name="status">${Object.entries(
+  content.innerHTML = `<p>${link("/admin/bookings", "← Bookings")}</p><div class="split"><div class="stack"><section class="panel"><h2>${esc(service(b))}</h2><div class="chips">${chip(b)}${b.kind === "quote" ? '<span class="chip">Quote request</span>' : ""}</div><dl class="detail-list"><dt>Customer</dt><dd>${link(customerPath(b.customer_phone), esc(b.customer_name))}<br/><a href="tel:${esc(phone(b.customer_phone))}">${esc(b.customer_phone)}</a><br/>${b.customer_email ? `<a href="mailto:${esc(encodeURIComponent(b.customer_email))}">${esc(b.customer_email)}</a>` : "<span class=muted>No email provided</span>"}</dd><dt>Address</dt><dd>${esc(b.address || "Not supplied")}</dd><dt>Service</dt><dd>${esc([b.division, b.sub_service, b.tier].filter(Boolean).join(" · "))}</dd><dt>Visit</dt><dd>${esc(b.visit_date)} · ${esc(b.visit_time)}</dd><dt>Access notes</dt><dd>${esc(b.access_notes || "None")}</dd><dt>Booking notes</dt><dd>${esc(b.notes || "None")}</dd><dt>Quote details</dt><dd>${esc(b.description || "None")}${b.photos?.length ? `<p>${b.photos.length} photo(s) stored privately.</p>` : ""}</dd></dl></section><section class="panel"><h2>Service & add-ons</h2>${bookingItems(
+    b.items,
+  )
+    .map(
+      (i) =>
+        `<div class="line-item"><span>${esc(i.svcName)}<br/><small>${esc([i.group, i.size, i.freq].filter(Boolean).join(" · "))}</small></span><strong>${money(i.price)}</strong></div>`,
+    )
+    .join(
+      "",
+    )}<div class="money-row"><strong>Stored total</strong><strong>${b.kind === "quote" ? "Quote pending" : money(b.total)}</strong></div><p class="muted">${travel(b.address) === 35 ? "+$35 travel applies. Any existing travel line is already included in the stored total." : travel(b.address) === 0 ? "No travel fee for this city." : "Check city before confirming travel."}</p></section></div><section class="panel"><h2>Manage booking</h2><form id="booking-form"><label class="field">Status<select name="status">${Object.entries(
     STATUS,
   )
     .map(
