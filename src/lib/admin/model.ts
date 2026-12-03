@@ -74,6 +74,7 @@ export type Booking = {
   description?: string | null;
   photos?: string[] | null;
   crew_lead_id?: string | null;
+  crew_notified_at?: string | null;
   admin_notes?: string | null;
   is_paid?: boolean | null;
   paid_at?: string | null;

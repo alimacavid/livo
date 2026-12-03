@@ -3,6 +3,8 @@ import { adminStorage } from "./session-storage";
 import { fixtures } from "./fixtures";
 import { isAdmin, type Booking, type Data, type Detail } from "./model";
 import type { NewBookingPayload } from "./new-booking";
+import type { Staff } from './model';
+import { WINDOWS, type SlotRule, type SlotSetting } from './schedule-model';
 const production = ["livoland.com", "www.livoland.com"].includes(
   location.hostname,
 );
@@ -78,6 +80,58 @@ export async function load(): Promise<Data> {
 }
 function saveDemo() {
   sessionStorage.setItem("livo-admin-demo", JSON.stringify(memory));
+}
+export async function saveStaff(staff: Staff) {
+  if (demo) {
+    await load();
+    memory!.staff = memory!.staff.filter(s => s.id !== staff.id);
+    memory!.staff.push(staff); saveDemo(); return;
+  }
+  if (!(await guard())) throw new Error('Admin session required.');
+  const { error } = await db.from('staff').upsert({ ...staff, updated_at: new Date().toISOString() }).select('id').single();
+  if (error) throw new Error(error.message);
+}
+export async function loadSchedule(): Promise<{ rules: SlotRule[]; settings: SlotSetting[] }> {
+  if (demo) return JSON.parse(sessionStorage.getItem('livo-demo-schedule') || 'null') || { rules: [], settings: WINDOWS.map(time_window => ({ time_window, default_capacity: 2 })) };
+  const rows = async (table: string, order: string) => {
+    const result: any[] = [];
+    for (let start = 0; ; start += 500) {
+      let query = db.from(table).select('*');
+      for (const column of order.split(',')) query = query.order(column);
+      const { data, error } = await query.range(start, start + 499);
+      if (error) throw new Error('Could not load schedule. Review the Phase 2 migration. ' + error.message);
+      result.push(...data); if (data.length < 500) return result;
+    }
+  };
+  const [rules, settings] = await Promise.all([rows('slot_rules', 'date,time_window'), rows('slot_settings', 'time_window')]);
+  return { rules, settings };
+}
+export async function saveSlotRules(rules: SlotRule[]) {
+  if (demo) {
+    const state = await loadSchedule();
+    for (const rule of rules) state.rules = [...state.rules.filter(r => r.date !== rule.date || r.time_window !== rule.time_window), rule];
+    sessionStorage.setItem('livo-demo-schedule', JSON.stringify(state)); return;
+  }
+  if (!(await guard())) throw new Error('Admin session required.');
+  const { error } = await db.from('slot_rules').upsert(rules, { onConflict: 'date,time_window' }).select();
+  if (error) throw new Error(error.message);
+}
+export async function saveSlotSetting(setting: SlotSetting) {
+  if (demo) { const state = await loadSchedule(); state.settings = [...state.settings.filter(s => s.time_window !== setting.time_window), setting]; sessionStorage.setItem('livo-demo-schedule', JSON.stringify(state)); return; }
+  if (!(await guard())) throw new Error('Admin session required.');
+  const { error } = await db.from('slot_settings').update({ default_capacity: setting.default_capacity }).eq('time_window', setting.time_window).select().single();
+  if (error) throw new Error(error.message);
+}
+export async function crewText(body: Record<string, unknown>) {
+  if (demo) throw new Error('Fixture mode uses a local preview only.');
+  if (!(await guard())) throw new Error('Admin session required.');
+  const { data, error } = await db.functions.invoke('admin-crew-text', { body });
+  if (error) {
+    const payload = await error.context?.json?.().catch(() => null);
+    throw new Error(payload?.error || error.message);
+  }
+  if (data.error) throw new Error(data.error);
+  return data;
 }
 export async function updateBooking(id: string, patch: Partial<Booking>) {
   if (demo) {

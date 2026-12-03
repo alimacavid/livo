@@ -8,7 +8,7 @@
 //          LIVO_ALERT_PHONE, LIVO_ALERT_EMAIL (where new-job alerts go)
 //          SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY (auto-injected)
 
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.86.0";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -84,6 +84,7 @@ async function sha256(s: string) {
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+  if (req.method !== "POST") return json({ error: "Use POST." }, 405);
   try {
     const body = (await req.json()) as Payload;
     if (!body?.name || !body?.email || !/^\+1\d{10}$/.test(body?.phone ?? "")) return json({ error: "Missing name, email, or phone." }, 400);
@@ -93,6 +94,14 @@ Deno.serve(async (req) => {
     const photos = (body.photos ?? []).filter((p) => /^incoming\/\d{4}-\d{2}-\d{2}\/[a-f0-9]{8,64}\.jpg$/.test(p)).slice(0, 10);
 
     const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+
+    if (kind === "booking") {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(body.date || "")) return json({ error: "Choose a valid date." }, 400);
+      const { data: slots, error } = await db.rpc("slot_availability", { start_date: body.date, end_date: body.date });
+      if (error) return json({ error: "Availability could not be checked. Please try again." }, 503);
+      if (!slots?.some((s: { window: string; available: boolean }) => s.window === body.time && s.available))
+        return json({ error: "That time is no longer available, please pick another." }, 409);
+    }
 
     // ---- saved customer (only if asked, or already signed in) ----
     let customerId: string | null = null; let placeId: string | null = null;
@@ -138,7 +147,9 @@ Deno.serve(async (req) => {
       description: clip(body.description, 2000) || null, notes: clip(body.notes, 1000) || null,
       photos, customer_id: customerId, place_id: placeId, status: "pending",
     }).select().single();
-    if (dbErr) return json({ error: "Could not save request.", detail: dbErr.message }, 500);
+    // The database trigger repeats the check atomically, including concurrent requests.
+    if (dbErr?.message.includes("slot_unavailable")) return json({ error: "That time is no longer available, please pick another." }, 409);
+    if (dbErr) return json({ error: "Could not save request." }, 500);
 
     const ref = booking.id.slice(0, 8).toUpperCase();
     const nice = /^\d{4}-\d{2}-\d{2}$/.test(body.date) ? new Date(body.date + "T12:00:00Z").toLocaleDateString("en-CA", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }) : body.date;

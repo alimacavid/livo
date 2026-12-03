@@ -1,3 +1,4 @@
+import { renderSchedule, renderTeam, attachCrewText } from "./phase2";
 import { confirmBooking } from "./confirm";
 import { keepSignedIn } from "./session-storage";
 import { renderNewBooking } from "./new-booking-form";
@@ -367,6 +368,7 @@ function bookingDetail() {
     .join(
       "",
     )}</select></label><label class="field">Visit date<input name="visit_date" type="date" value="${esc(b.visit_date)}" required/></label><label class="field">Time / arrival window<input name="visit_time" value="${esc(b.visit_time)}" maxlength="80" required/></label><label class="field">Agreed start (Vancouver time)<input name="start_local" type="datetime-local" value="${b.scheduled_start_at ? localInput(b.scheduled_start_at) : ""}"/></label><small>Optional. Otherwise lateness starts at the end of the existing arrival window.</small><label class="field">Payment<select name="payment" ${b.kind === "quote" ? "disabled" : ""}><option value="unknown" ${b.is_paid == null ? "selected" : ""}>Unknown</option><option value="paid" ${b.is_paid === true ? "selected" : ""}>Paid</option><option value="unpaid" ${b.is_paid === false ? "selected" : ""}>Unpaid</option></select></label><label class="field">Internal notes<textarea name="admin_notes" maxlength="10000">${esc(b.admin_notes)}</textarea></label><div class="actions"><button class="primary" type="submit">Save changes</button></div><p class="muted">Changes do not send SMS or email.</p><div class="cancel-row">${b.status === "cancelled" ? `<button type="button" class="danger" data-delete-booking="${esc(b.id)}">Delete permanently</button>` : '<button type="button" class="danger" id="cancel">Cancel booking</button>'}</div></form></section></div>`;
+  attachCrewText(b, data);
   const form = $("booking-form") as HTMLFormElement;
   form.onsubmit = async (e) => {
     e.preventDefault();
@@ -502,6 +504,8 @@ function render() {
   (
     ({
       today,
+      schedule: () => { void renderSchedule(data); },
+      team: () => renderTeam(data),
       bookings: bookingList,
       "booking-detail": bookingDetail,
       "booking-new": () =>

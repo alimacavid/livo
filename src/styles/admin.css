@@ -2317,3 +2317,39 @@ button.danger:disabled {
   border-color: var(--purple);
   color: var(--purple);
 }
+/* Phase 2 uses the existing LIVO admin shell and panel tokens. */
+.schedule-toolbar { flex-wrap: wrap; gap: 12px; }
+.schedule-toolbar .actions { flex-wrap: wrap; }
+.schedule-grid { width: 100%; min-width: 0; }
+.schedule-head, .schedule-day { display: grid; grid-template-columns: 120px repeat(var(--windows), minmax(0, 1fr)); gap: 6px; margin-bottom: 6px; }
+.schedule-head { padding: 12px 0; font-size: 12px; }
+.schedule-head strong { overflow-wrap: anywhere; }
+.schedule-day-label h3 { font-size: 14px; margin: 8px 0; }
+.schedule-day-label button { font-size: 12px; padding: 8px; }
+.slot-cell { display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; text-align: left; padding: 10px 8px; min-height: 130px; min-width: 0; gap: 8px; overflow-wrap: anywhere; }
+.slot-cell strong { font-size: 13px; font-weight: 600; }
+.slot-cell small { font-size: 12px; color: inherit; }
+.slot-open { background: #e9f5ee; color: #24533b; border-color: #7caa8c; }
+.slot-last { background: #fff0dc; color: #75430b; border-color: #c99856; }
+.slot-full { background: #fce9e9; color: #8f2c34; border-color: #c98a90; }
+.slot-blocked { background: #eae9ee; color: #514c5b; border-color: #aaa4b5; }
+.slot-window { display: none; font-weight: 600; }
+.slot-jobs { display: grid; gap: 5px; }
+.slot-job { display: block; font-size: 12px; padding: 7px; background: #ffffffc9; color: #3e354c; border-radius: 6px; overflow-wrap: anywhere; }
+.schedule-defaults { margin-top: 24px; }
+.schedule-defaults summary { cursor: pointer; min-height: 44px; }
+#slot-defaults { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+.phase2-dialog { position: fixed; margin: 0 0 0 auto; inset: 0; width: min(480px, 100%); max-width: 100%; height: 100dvh; max-height: 100dvh; border: 0; padding: 24px 24px max(24px, env(safe-area-inset-bottom)); color: #252132; background: #f5f4f8; overflow-y: auto; }
+.phase2-dialog::backdrop { background: #25213299; }
+.phase2-dialog .section-head { align-items: flex-start; gap: 12px; }
+.phase2-dialog h2 { font-size: 21px; }
+.phase2-dialog .stack { margin: 18px 0; }
+.phase2-dialog .check { display: flex; gap: 10px; align-items: center; min-height: 48px; margin: 14px 0; }
+.phase2-dialog .check input { width: 22px; height: 22px; }
+.stepper { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; gap: 8px; }
+.stepper input { min-width: 0; width: 100%; }
+.team-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 16px; }
+.crew-text-section { border-top: 1px solid var(--line); margin-top: 24px; padding-top: 16px; }
+.sms-preview { white-space: pre-wrap; overflow-wrap: anywhere; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: white; }
+@media (max-width: 1100px) and (min-width: 761px) { .schedule-head, .schedule-day { grid-template-columns: 85px repeat(var(--windows), minmax(0, 1fr)); } .slot-cell { padding: 6px; } }
+@media (max-width: 760px) { .schedule-head { display: none; } .schedule-day { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; } .schedule-day-label { display: flex; align-items: center; justify-content: space-between; gap: 10px; } .slot-window { display: block; } .slot-cell { padding: 16px; min-height: 110px; } .schedule-toolbar .actions { gap: 8px; } }
