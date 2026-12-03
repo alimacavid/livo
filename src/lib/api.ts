@@ -31,7 +31,7 @@ export async function getAvailability(start: string, end: string, windows: strin
       const date = d.toISOString().slice(0, 10);
       for (const window of windows) {
         const rule = state?.rules.find((r: any) => r.date === date && r.time_window === window);
-        const capacity = rule?.capacity ?? state?.settings.find((s: any) => s.time_window === window)?.default_capacity ?? 2;
+        const capacity = rule?.capacity ?? state?.settings?.teams_available ?? 1;
         const count = bookings.filter((b: any) => b.kind === 'booking' && b.status !== 'cancelled' && b.visit_date === date && b.visit_time === window).length;
         rows.push({ date, window, available: !rule?.blocked && count < capacity });
       }

@@ -1,5 +1,6 @@
 import {
   adminHref,
+  blockSchedule,
   crewText,
   demo,
   load,
@@ -18,7 +19,7 @@ import {
 } from "./model";
 import {
   addDays,
-  type SlotRule,
+  type BlockPeriod,
   slotState,
   weekStart,
   WINDOWS,
@@ -88,58 +89,60 @@ export async function renderSchedule(data: Data) {
         day: "numeric",
         timeZone: "UTC",
       });
-    content().innerHTML = `<div class="section-head schedule-toolbar"><h2>${
-      esc(nice(first))
-    }${
-      mobile ? "" : " – " + esc(nice(dates[6]))
-    }</h2><div class="actions"><button data-shift="-1" aria-label="Previous ${
-      mobile ? "day" : "week"
-    }">← Previous</button><button data-today>Today</button><button data-shift="1" aria-label="Next ${
-      mobile ? "day" : "week"
-    }">Next →</button></div></div><p class="muted">Vancouver time · <span class="slot-legend">Green: open · Orange: 1 left · Red: full · Grey: blocked</span></p><div class="schedule-grid" style="--windows:${WINDOWS.length}"><div class="schedule-head"><span>Day</span>${
-      WINDOWS.map((w) => `<strong>${esc(w)}</strong>`).join("")
-    }</div>${
-      dates.map((date) =>
-        `<section class="schedule-day"><div class="schedule-day-label"><h3>${
-          esc(nice(date))
-        }</h3><button data-block-day="${date}">Block whole day</button></div>${
-          WINDOWS.map((w) => {
-            const s = slotState(
-              date,
-              w,
-              data.bookings,
-              state.rules,
-              state.settings,
-            );
-            return `<button class="slot-cell slot-${s.color}" data-slot="${
-              esc(w)
-            }" data-day="${date}" aria-label="${esc(nice(date))}, ${
-              esc(w)
-            }, ${s.jobs.length} of ${s.capacity} booked${
-              s.rule?.blocked ? ", blocked" : ""
-            }"><span class="slot-window">${
-              esc(w)
-            }</span><strong>${s.jobs.length} of ${s.capacity} booked</strong><small>${
-              s.rule?.blocked ? "Blocked" : s.left ? `${s.left} left` : "Full"
-            }</small><span class="slot-jobs">${
-              s.jobs.map((b) =>
-                `<span class="slot-job">${esc(bookingServiceName(b))} · ${
-                  esc(b.customer_name.trim().split(/\s+/)[0])
-                }</span>`
-              ).join("")
-            }</span></button>`;
-          }).join("")
-        }</section>`
-      ).join("")
-    }</div><details class="panel schedule-defaults"><summary>Default capacity per window</summary><form id="slot-defaults">${
-      state.settings.map((s) =>
-        `<label class="field">${
-          esc(s.time_window)
-        }<input type="number" min="0" max="100" step="1" required name="${
-          esc(s.time_window)
-        }" value="${s.default_capacity}"/></label>`
-      ).join("")
-    }<button class="primary">Save defaults</button></form></details>`;
+    content().innerHTML =
+      `<section class="panel schedule-teams"><form id="teams-available-form"><label class="field">Teams available<input name="teams_available" type="number" min="0" max="100" step="1" required value="${state.settings.teams_available}"/></label><button class="primary">Save teams</button></form><p class="muted">Jobs per time window. Dated window overrides and blocks stay in place.</p></section><div class="section-head schedule-toolbar"><h2>${
+        esc(nice(first))
+      }${
+        mobile ? "" : " – " + esc(nice(dates[6]))
+      }</h2><div class="actions"><button data-shift="-1" aria-label="Previous ${
+        mobile ? "day" : "week"
+      }">← Previous</button><button data-today>Today</button><button data-shift="1" aria-label="Next ${
+        mobile ? "day" : "week"
+      }">Next →</button></div></div><p class="muted">Vancouver time · <span class="slot-legend">Green: open · Orange: 1 left · Red: full · Grey: blocked</span></p><div class="schedule-grid" style="--windows:${WINDOWS.length}"><div class="schedule-head"><span>Day</span>${
+        WINDOWS.map((w) => `<strong>${esc(w)}</strong>`).join("")
+      }</div>${
+        dates.map((date) =>
+          `<section class="schedule-day"><div class="schedule-day-label"><h3>${
+            esc(nice(date))
+          }</h3><div class="day-block-actions">${
+            ([["morning", "Block morning"], ["afternoon", "Block afternoon"], [
+              "day",
+              "Block whole day",
+            ]] as const).map(([period, label]) =>
+              `<button type="button" data-block-period="${period}" data-block-date="${date}" aria-label="${label} for ${
+                esc(nice(date))
+              }">${label}</button>`
+            ).join("")
+          }</div></div>${
+            WINDOWS.map((w) => {
+              const s = slotState(
+                date,
+                w,
+                data.bookings,
+                state.rules,
+                state.settings,
+              );
+              return `<button class="slot-cell slot-${s.color}" data-slot="${
+                esc(w)
+              }" data-day="${date}" aria-label="${esc(nice(date))}, ${
+                esc(w)
+              }, ${s.jobs.length} of ${s.capacity} booked${
+                s.rule?.blocked ? ", blocked" : ""
+              }"><span class="slot-window">${
+                esc(w)
+              }</span><strong>${s.jobs.length} of ${s.capacity} booked</strong><small>${
+                s.rule?.blocked ? "Blocked" : s.left ? `${s.left} left` : "Full"
+              }</small><span class="slot-jobs">${
+                s.jobs.map((b) =>
+                  `<span class="slot-job">${esc(bookingServiceName(b))} · ${
+                    esc(b.customer_name.trim().split(/\s+/)[0])
+                  }</span>`
+                ).join("")
+              }</span></button>`;
+            }).join("")
+          }</section>`
+        ).join("")
+      }</div>`;
     content().querySelectorAll<HTMLButtonElement>("[data-shift]").forEach((b) =>
       b.onclick = () => {
         selectedDay = addDays(
@@ -243,50 +246,48 @@ export async function renderSchedule(data: Data) {
           };
         },
     );
-    content().querySelectorAll<HTMLButtonElement>("[data-block-day]").forEach(
-      (b) =>
-        b.onclick = () => {
-          const date = b.dataset.blockDay!;
-          const panel = dialog(
-            `Block ${nice(date)}?`,
-            '<p>All windows will be unavailable. Existing jobs stay on the schedule.</p><form><button class="primary">Block whole day</button></form>',
-          );
-          const form = panel.querySelector("form")!;
-          form.onsubmit = (e) => {
-            e.preventDefault();
-            void busy(form, async () => {
-              const rules: SlotRule[] = WINDOWS.map((time_window) => ({
-                date,
-                time_window,
-                capacity: null,
-                internal_note: "",
-                ...state.rules.find((r) =>
-                  r.date === date && r.time_window === time_window
-                ),
-                blocked: true,
-              }));
-              await saveSlotRules(rules);
-              panel.close();
-              await renderSchedule(await load());
-            });
-          };
-        },
-    );
-    const defaults = document.getElementById(
-      "slot-defaults",
+    content().querySelectorAll<HTMLButtonElement>("[data-block-period]")
+      .forEach((button) => {
+        button.onclick = async () => {
+          const date = button.dataset.blockDate!,
+            period = button.dataset.blockPeriod as BlockPeriod;
+          const buttons = [
+            ...button.closest(".day-block-actions")!.querySelectorAll<
+              HTMLButtonElement
+            >("button"),
+          ];
+          buttons.forEach((b) => b.disabled = true);
+          feedback().className = "";
+          feedback().textContent = "Blocking…";
+          try {
+            await blockSchedule(date, period);
+            await renderSchedule(await load());
+            feedback().textContent = `${
+              period === "day"
+                ? "Whole day"
+                : period === "morning"
+                ? "Morning"
+                : "Afternoon"
+            } blocked for ${nice(date)}.${demo ? " Fixture mode only." : ""}`;
+          } catch (e) {
+            report(e);
+          } finally {
+            buttons.forEach((b) => b.disabled = false);
+          }
+        };
+      });
+    const teams = document.getElementById(
+      "teams-available-form",
     ) as HTMLFormElement;
-    defaults.onsubmit = (e) => {
+    teams.onsubmit = (e) => {
       e.preventDefault();
-      void busy(defaults, async () => {
-        for (const s of state.settings) {
-          await saveSlotSetting({
-            time_window: s.time_window,
-            default_capacity: Number(
-              (defaults.elements.namedItem(s.time_window) as HTMLInputElement)
-                .value,
-            ),
-          });
-        }
+      void busy(teams, async () => {
+        await saveSlotSetting({
+          teams_available: Number(
+            (teams.elements.namedItem("teams_available") as HTMLInputElement)
+              .value,
+          ),
+        });
         await renderSchedule(data);
       });
     };

@@ -21,21 +21,54 @@ const axe = fs.readFileSync(process.env.LIVO_AXE_PATH || '../audit-axe.min.js', 
     await page.goto(base + '/admin/schedule?demo=1');
     await page.waitForSelector('[data-slot]');
     assert.equal(await page.locator('[data-slot]').count(), width < 761 ? 7 : 49);
+    assert.equal(await page.locator('[name=teams_available]').inputValue(), '1');
+    assert.equal(await page.locator('[name=teams_available]').count(), 1);
+    assert.equal(await page.locator('.day-block-actions button').count(), width < 761 ? 3 : 21);
+    assert((await page.locator('[data-slot]').allTextContents()).every(text => /of 1 booked/.test(text)));
     await check('schedule');
     await page.locator('[data-slot]').first().click();
     await page.waitForSelector('dialog[open]');
     await page.getByRole('button', { name: 'Increase capacity' }).click();
-    assert.equal(await page.locator('dialog input[name=capacity]').inputValue(), '3');
+    assert.equal(await page.locator('dialog input[name=capacity]').inputValue(), '2');
     await page.locator('dialog textarea').fill('Internal-only gate note');
-    await page.locator('dialog input[name=blocked]').check();
+    await page.locator('dialog input[name=blocked]').uncheck();
     await check('slot panel');
     await page.getByRole('button', { name: 'Save window', exact: true }).click();
     await page.waitForSelector('dialog', { state: 'detached' });
-    assert(await page.locator('[data-slot]').first().evaluate(el => el.classList.contains('slot-blocked')));
-    await page.locator('[data-block-day]').first().click();
-    await page.locator('dialog form button').click();
-    await page.waitForSelector('dialog', { state: 'detached' });
+    const firstDate = await page.locator('[data-slot]').first().getAttribute('data-day');
+    const cell = window => page.locator(`[data-slot="${window}"][data-day="${firstDate}"]`);
+    const setTeams = async value => {
+      await page.locator('[name=teams_available]').fill(String(value));
+      await page.getByRole('button', { name: 'Save teams', exact: true }).click();
+      await page.waitForFunction(n => JSON.parse(sessionStorage.getItem('livo-demo-schedule')).settings.teams_available === n, value);
+      await page.waitForFunction(n => document.querySelector('[data-slot="Midday"]').textContent.includes(`of ${n} booked`), value);
+    };
+    await setTeams(3);
+    assert((await cell('Morning').innerText()).includes('of 2 booked')); // override stays 2
+    assert((await page.locator('[data-slot]:not([data-slot=Morning])').allTextContents()).every(text => /of 3 booked/.test(text)));
+    await setTeams(1);
+    for (const period of ['morning', 'afternoon', 'day']) {
+      await page.locator(`[data-block-period="${period}"][data-block-date="${firstDate}"]`).click();
+      await page.waitForFunction(({ period, date }) => {
+        const target = period === 'morning' ? 'Morning' : period === 'afternoon' ? 'Afternoon' : 'Agree a visit time';
+        return document.querySelector(`[data-slot="${target}"][data-day="${date}"]`).classList.contains('slot-blocked');
+      }, { period, date: firstDate });
+      assert.equal(await page.locator('dialog').count(), 0); // exactly one tap, no confirmation
+      if (period !== 'day') assert(!(await cell('Midday').getAttribute('class')).includes('slot-blocked'));
+    }
     assert.equal(await page.locator('.schedule-day').first().locator('.slot-blocked').count(), 7);
+    const rule = await page.evaluate(date => JSON.parse(sessionStorage.getItem('livo-demo-schedule')).rules.find(r => r.date === date && r.time_window === 'Morning'), firstDate);
+    assert.equal(rule.capacity, 2); assert.equal(rule.internal_note, 'Internal-only gate note');
+    await cell('Morning').click();
+    await page.locator('dialog input[name=blocked]').uncheck();
+    await page.locator('dialog input[name=capacity]').fill('');
+    await page.getByRole('button', { name: 'Save window', exact: true }).click();
+    await page.waitForSelector('dialog', { state: 'detached' });
+    assert((await cell('Morning').innerText()).includes('of 1 booked'));
+    await setTeams(2);
+    assert((await cell('Morning').innerText()).includes('of 2 booked')); // null inherits team count
+    assert(!(await cell('Morning').getAttribute('class')).includes('slot-blocked'));
+    assert((await cell('Afternoon').getAttribute('class')).includes('slot-blocked'));
     const firstDay = await page.locator('[data-slot]').first().getAttribute('data-day');
     await page.locator('[data-shift="1"]').click();
     await page.waitForFunction(day => document.querySelector('[data-slot]')?.getAttribute('data-day') !== day, firstDay);
@@ -63,8 +96,11 @@ const axe = fs.readFileSync(process.env.LIVO_AXE_PATH || '../audit-axe.min.js', 
       const now = new Date(), key = d => [d.getFullYear(), String(d.getMonth()+1).padStart(2,'0'), String(d.getDate()).padStart(2,'0')].join('-');
       now.setDate(now.getDate()+1); const tomorrow = key(now); now.setDate(now.getDate()+1); const after = key(now);
       const rules = ['Morning','Midday','Afternoon'].map(time_window => ({ date: tomorrow, time_window, capacity: null, blocked: true, internal_note: 'PRIVATE REASON' }));
-      rules.push({ date: after, time_window: 'Morning', capacity: 0, blocked: false, internal_note: 'SECRET COUNT' });
-      sessionStorage.setItem('livo-demo-schedule', JSON.stringify({ rules, settings: [] }));
+      rules.push({ date: after, time_window: 'Morning', capacity: null, blocked: false, internal_note: 'SECRET COUNT' });
+      const snapshot = JSON.parse(sessionStorage.getItem('livo-admin-demo'));
+      snapshot.bookings.push({ ...snapshot.bookings[0], id: 'demo-full-next-day', kind: 'booking', status: 'confirmed', visit_date: after, visit_time: 'Morning' });
+      sessionStorage.setItem('livo-admin-demo', JSON.stringify(snapshot));
+      sessionStorage.setItem('livo-demo-schedule', JSON.stringify({ rules, settings: { teams_available: 1 } }));
       sessionStorage.setItem('livo-book-resume', JSON.stringify({ seg: 'residential', div: 'house-cleaning', sub: 'regular-cleaning', tier: '1bed', fullBathrooms: 1, halfBathrooms: 0, date: after, time: 'Midday', c: { name: 'Test User', phone:'6045550199', email:'test@example.com', city:'Coquitlam', address:'100 Test St' } }));
       return { tomorrow, after };
     });

@@ -4,7 +4,7 @@ import { fixtures } from "./fixtures";
 import { isAdmin, type Booking, type Data, type Detail } from "./model";
 import type { NewBookingPayload } from "./new-booking";
 import type { Staff } from './model';
-import { WINDOWS, type SlotRule, type SlotSetting } from './schedule-model';
+import { blockWindows, type BlockPeriod, type SlotRule, type SlotSetting } from './schedule-model';
 const production = ["livoland.com", "www.livoland.com"].includes(
   location.hostname,
 );
@@ -91,8 +91,11 @@ export async function saveStaff(staff: Staff) {
   const { error } = await db.from('staff').upsert({ ...staff, updated_at: new Date().toISOString() }).select('id').single();
   if (error) throw new Error(error.message);
 }
-export async function loadSchedule(): Promise<{ rules: SlotRule[]; settings: SlotSetting[] }> {
-  if (demo) return JSON.parse(sessionStorage.getItem('livo-demo-schedule') || 'null') || { rules: [], settings: WINDOWS.map(time_window => ({ time_window, default_capacity: 2 })) };
+export async function loadSchedule(): Promise<{ rules: SlotRule[]; settings: SlotSetting }> {
+  if (demo) {
+    const state = JSON.parse(sessionStorage.getItem('livo-demo-schedule') || 'null');
+    return { rules: state?.rules || [], settings: { teams_available: state?.settings?.teams_available ?? 1 } };
+  }
   const rows = async (table: string, order: string) => {
     const result: any[] = [];
     for (let start = 0; ; start += 500) {
@@ -103,8 +106,9 @@ export async function loadSchedule(): Promise<{ rules: SlotRule[]; settings: Slo
       result.push(...data); if (data.length < 500) return result;
     }
   };
-  const [rules, settings] = await Promise.all([rows('slot_rules', 'date,time_window'), rows('slot_settings', 'time_window')]);
-  return { rules, settings };
+  const [rules, settings] = await Promise.all([rows('slot_rules', 'date,time_window'), rows('slot_settings', 'id')]);
+  if (settings.length !== 1) throw new Error('Teams available setting is missing. Review the Phase 2 migration.');
+  return { rules, settings: settings[0] };
 }
 export async function saveSlotRules(rules: SlotRule[]) {
   if (demo) {
@@ -117,9 +121,22 @@ export async function saveSlotRules(rules: SlotRule[]) {
   if (error) throw new Error(error.message);
 }
 export async function saveSlotSetting(setting: SlotSetting) {
-  if (demo) { const state = await loadSchedule(); state.settings = [...state.settings.filter(s => s.time_window !== setting.time_window), setting]; sessionStorage.setItem('livo-demo-schedule', JSON.stringify(state)); return; }
+  if (!Number.isInteger(setting.teams_available) || setting.teams_available < 0 || setting.teams_available > 100) throw new Error('Enter a whole number of teams from 0 to 100.');
+  if (demo) { const state = await loadSchedule(); state.settings = setting; sessionStorage.setItem('livo-demo-schedule', JSON.stringify(state)); return; }
   if (!(await guard())) throw new Error('Admin session required.');
-  const { error } = await db.from('slot_settings').update({ default_capacity: setting.default_capacity }).eq('time_window', setting.time_window).select().single();
+  const { error } = await db.from('slot_settings').update({ teams_available: setting.teams_available }).eq('id', true).select().single();
+  if (error) throw new Error(error.message);
+}
+export async function blockSchedule(date: string, period: BlockPeriod) {
+  const windows = blockWindows(period);
+  if (demo) {
+    const state = await loadSchedule();
+    await saveSlotRules(windows.map(time_window => ({ date, time_window, capacity: null, internal_note: '', ...state.rules.find(r => r.date === date && r.time_window === time_window), blocked: true })));
+    return;
+  }
+  if (!(await guard())) throw new Error('Admin session required.');
+  // One transaction; on conflict only blocked changes, preserving overrides/notes.
+  const { error } = await db.rpc('block_schedule_windows', { p_date: date, p_windows: windows });
   if (error) throw new Error(error.message);
 }
 export async function crewText(body: Record<string, unknown>) {

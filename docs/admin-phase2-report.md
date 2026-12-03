@@ -4,11 +4,19 @@ Branch: `admin-phase2`, based on fetched `origin/main` at `ed62893`.
 
 Implemented slot availability, responsive Schedule, Team management, booking crew text preview/send, and nightly next-day crew digests. No migrations applied, functions deployed, schedule activated, or real texts/emails sent. Production merge is pending backend integration checks: the updated booking page fails closed when the undeployed availability RPC is absent.
 
+## Teams available and one-tap blocking update
+
+The Schedule page has one visible “Teams available” setting, initially **1**, that supplies the capacity for every named window and every date. Saving it updates one singleton `slot_settings` row; it does not rewrite `slot_rules`. A non-null capacity override for a specific date/window takes precedence, and Block always prevents booking regardless of capacity. Both the availability RPC and the booking trigger use this same precedence. Setting teams to 0 makes inherited windows unavailable; explicit overrides still take precedence.
+
+Each day has **Block morning**, **Block afternoon**, and **Block whole day** buttons on desktop and phone. A single click/tap saves immediately without a confirmation dialog. Morning targets the exact `Morning` window, Afternoon targets `Afternoon`, and whole day targets all seven catalogue windows (including turnover windows and Agree a visit time). Other windows can still be blocked/unblocked from their cell panel. All actions preserve existing jobs, overrides and internal notes. The authenticated invoker RPC `block_schedule_windows` inserts missing rules and updates only `blocked` on existing rules, atomically under RLS and the existing schedule transaction lock.
+
+The original Phase 2 migration is still unapplied and has been revised in place. `slot_windows` holds the read-only window catalogue; `slot_settings` now holds only the singleton team count. No live schema was changed and no additional migration was applied.
+
 ## Public files changed
 
 Customer-facing source files changed (exactly):
 - `src/pages/book.astro`: availability loading/retry; disabled full/blocked windows marked “Unavailable”; unavailable days disabled/grey; stale selections cleared; friendly race recovery back to the date picker; contrast fixes for date/time helper text and booking headings.
-- `src/lib/api.ts`: boolean-only availability RPC client, fail-closed errors, and local-only availability fixtures for test mode.
+- `src/lib/api.ts`: boolean-only availability RPC client, fail-closed errors, and local-only availability fixtures using the same global team count and date/window overrides for test mode.
 
 No files under `public/` changed. Shared site layout, service catalogue/prices, redirects, and public navigation are unchanged. Admin-only navigation/styles and modules are listed below.
 
@@ -18,14 +26,14 @@ No files under `public/` changed. Shared site layout, service catalogue/prices, 
 - `src/lib/admin/app.ts`: Schedule/Team routing and crew controls on booking detail.
 - `src/lib/admin/data.ts`: staff and slot CRUD, protected crew Edge Function calls, local fixture writes.
 - `src/lib/admin/model.ts`: `crew_notified_at` field.
-- `src/lib/admin/phase2.ts`: responsive week/day schedule, arrows/swipe/Today, slot panel, job links, capacity stepper, block/unblock, day blocking, internal notes, default settings; Team editor; crew preview/send.
+- `src/lib/admin/phase2.ts`: responsive week/day schedule, arrows/swipe/Today, slot panel, job links, capacity stepper, block/unblock, one-tap morning/afternoon/day blocking, internal notes, one global Teams available setting; Team editor; crew preview/send.
 - `src/lib/admin/schedule-model.ts`: catalogue-derived window names, date arithmetic, capacity/status derivation.
 - `src/pages/admin/schedule.astro`, `src/pages/admin/team.astro`: new routes in the existing LIVO shell.
 - `src/styles/admin.css`: schedule colors, responsive cards/grid, side panels, crew preview, Team layout.
 
 ## Behavior and security
 
-- Capacity is shared by each exact named window across services, initially 2. Day overrides may be null (inherit default); capacity 0 is unavailable. Quotes do not consume capacity. Every non-cancelled `kind=booking` row counts, including completed jobs.
+- Capacity is shared by each exact named window across services, initially 1 via Teams available. Date/window overrides may be null (inherit Teams available); capacity 0 is unavailable. Quotes do not consume capacity. Every non-cancelled `kind=booking` row counts, including completed jobs.
 - Customer date selection disables a day when all windows for the selected service are unavailable. A whole-day admin block covers all seven catalogue windows. Existing jobs stay visible after blocking/lowering capacity; edits that do not add occupancy remain possible.
 - Public RPC returns only `date`, `window`, `available`. It intentionally uses a narrowly scoped definer aggregate to read private rows; raw tables have admin-only RLS, explicit privileges, fixed empty search paths, and no public write API. The RPC accepts at most 62 days per call.
 - Booking preflight rejects full/blocked/unknown windows; the database trigger checks again under a transaction advisory lock. It also protects admin inserts, reschedules and uncancels from capacity races. Rules/default writes use the same lock.
@@ -41,7 +49,7 @@ Passed: `npm run build` (30 generated pages including 404), browser TypeScript c
 
 ## Browser and accessibility checks
 
-Passed on the production bundle at 1280px and 390px: Schedule, slot panel, Team, staff editor, booking detail, crew preview, public date picker and time windows. All 16 scans report zero axe WCAG A/AA violations and no horizontal overflow. Tested capacity stepping, note/block persistence, whole-day block, week/day arrows, Today, staff add/edit/deactivate, and simulated preview/send timestamp. All 29 generated index routes return HTTP 200.
+Passed on the production bundle at 1280px and 390px: Schedule, slot panel, Team, staff editor, booking detail, crew preview, public date picker and time windows. All 16 scans report zero axe WCAG A/AA violations and no horizontal overflow. Tested default capacity 1, global team-count changes across every window, explicit override preservation, resetting an override to inherit, capacity stepping, note/block persistence, each one-tap morning/afternoon/whole-day block without a dialog, unblocking, week/day arrows, Today, staff add/edit/deactivate, and simulated preview/send timestamp. All 29 generated index routes return HTTP 200.
 
 Separate mocked production-host booking test passes: missing RPC fails closed, Retry recovers, full windows cannot be selected, private extra fields never reach the UI, and a server-side full-slot race shows the exact friendly message and returns to date selection. All external requests were intercepted.
 
@@ -53,7 +61,7 @@ Passed 13 existing admin unit tests covering booking controls, historical pricin
 
 ## SQL checks
 
-Parsed all 32 migration SQL statements and its 3 PL/pgSQL functions; parsed all 6 schedule SQL statements and its PL/pgSQL function using PostgreSQL's parser via pglast. No SQL executed. Live RLS, concurrent database writes, extension installation, Auth/Vault login and actual provider delivery remain untested because the requested migration/functions/schedule are intentionally unapplied/undeployed.
+Parsed all 41 migration SQL statements and its 4 PL/pgSQL functions; parsed all 6 schedule SQL statements and its PL/pgSQL function using PostgreSQL's parser via pglast. No SQL executed. Live RLS, concurrent database writes, extension installation, Auth/Vault login and actual provider delivery remain untested because the requested migration/functions/schedule are intentionally unapplied/undeployed.
 
 ## Deployment prerequisites (not performed)
 
@@ -62,6 +70,10 @@ Parsed all 32 migration SQL statements and its 3 PL/pgSQL functions; parsed all 
 3. Reuse existing `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM` Edge secrets. Create a dedicated password-auth scheduler account with admin app metadata, set `CREW_SCHEDULER_USER_ID`, and store scheduler credentials plus project URL/publishable key in Vault as named in the schedule script. No credentials are included here.
 4. Review/run the separate schedule script only after backend validation. It needs pg_cron, pg_net and http in the indicated schemas. Check cron history, net HTTP responses and `crew_sms_log` for failures.
 5. Complete real authenticated backend integration checks before merging to production. The branch does not auto-apply SQL or deploy Edge Functions.
+
+## Follow-up validation
+
+Reran the production build, browser TypeScript check, all 16 accessibility/overflow scans at 1280px and 390px, all 29 index-route loads, the mocked production-host booking test and the 13 existing admin tests. The browser coverage now confirms that one booking fills a default-capacity window; changing Teams available changes every inherited capacity while preserving explicit overrides and blocks; clearing an override restores inheritance; all three day buttons are one-tap; and blocking preserves capacities and notes. The updated migration parses without executing SQL. No Edge Function source changed in this follow-up.
 
 ## Tests added
 
@@ -78,26 +90,34 @@ The following blocks are the complete file contents, without omissions.
 ```sql
 -- REVIEW ONLY: do not apply until the matching Edge Functions are reviewed.
 begin;
+-- One global team count; dated window rules override it without being reset.
 create table public.slot_settings (
-  time_window text primary key,
-  default_capacity integer not null default 2 check (default_capacity between 0 and 100)
+  id boolean primary key default true check (id),
+  teams_available integer not null default 1 check (teams_available between 0 and 100)
 );
-insert into public.slot_settings (time_window) values
+insert into public.slot_settings (id) values (true);
+create table public.slot_windows (time_window text primary key);
+insert into public.slot_windows (time_window) values
  ('Morning'), ('Midday'), ('Afternoon'), ('Early Turnover'),
  ('Standard Turnover'), ('Late Turnover'), ('Agree a visit time');
 create table public.slot_rules (
   date date not null,
-  time_window text not null references public.slot_settings(time_window),
+  time_window text not null references public.slot_windows(time_window),
   capacity integer check (capacity between 0 and 100),
   blocked boolean not null default false,
   internal_note text not null default '' check (length(internal_note) <= 10000),
   primary key (date, time_window)
 );
 alter table public.slot_settings enable row level security;
+alter table public.slot_windows enable row level security;
 alter table public.slot_rules enable row level security;
-revoke all on public.slot_settings, public.slot_rules from anon;
-grant select, insert, update, delete on public.slot_settings, public.slot_rules to authenticated;
-grant all on public.slot_settings, public.slot_rules to service_role;
+revoke all on public.slot_settings, public.slot_windows, public.slot_rules from anon, authenticated;
+grant select on public.slot_windows to authenticated;
+grant select, update on public.slot_settings to authenticated;
+grant select, insert, update, delete on public.slot_rules to authenticated;
+grant all on public.slot_settings, public.slot_windows, public.slot_rules to service_role;
+create policy admin_slot_windows on public.slot_windows for select to authenticated
+ using ((select auth.jwt()->'app_metadata'->>'role') = 'admin');
 create policy admin_slot_settings on public.slot_settings for all to authenticated
  using ((select auth.jwt()->'app_metadata'->>'role') = 'admin')
  with check ((select auth.jwt()->'app_metadata'->>'role') = 'admin');
@@ -138,10 +158,11 @@ begin
    return new;
   end if;
  end if;
- select coalesce(r.capacity, s.default_capacity), coalesce(r.blocked, false)
- into cap, is_blocked from public.slot_settings s
- left join public.slot_rules r on r.time_window = s.time_window and r.date = new.visit_date
- where s.time_window = new.visit_time;
+ select coalesce(r.capacity, s.teams_available), coalesce(r.blocked, false)
+ into cap, is_blocked from public.slot_windows w
+ cross join public.slot_settings s
+ left join public.slot_rules r on r.time_window = w.time_window and r.date = new.visit_date
+ where s.id = true and w.time_window = new.visit_time;
  if cap is null or is_blocked or (select count(*) from public.bookings b
   where b.kind = 'booking' and b.status <> 'cancelled'
    and b.visit_date = new.visit_date and b.visit_time = new.visit_time and b.id <> new.id) >= cap then
@@ -164,19 +185,38 @@ begin
   raise exception 'Choose a range of at most 62 days';
  end if;
  return query
- select d.day::date, s.time_window,
-  not coalesce(r.blocked, false) and coalesce(n.booked, 0) < coalesce(r.capacity, s.default_capacity)
+ select d.day::date, w.time_window,
+  not coalesce(r.blocked, false) and coalesce(n.booked, 0) < coalesce(r.capacity, s.teams_available)
  from pg_catalog.generate_series(start_date::timestamp, end_date::timestamp, interval '1 day') d(day)
+ cross join public.slot_windows w
  cross join public.slot_settings s
- left join public.slot_rules r on r.date = d.day::date and r.time_window = s.time_window
+ left join public.slot_rules r on r.date = d.day::date and r.time_window = w.time_window
  left join (
   select b.visit_date, b.visit_time, count(*) booked from public.bookings b
   where b.kind = 'booking' and b.status <> 'cancelled'
    and b.visit_date between start_date and end_date group by b.visit_date, b.visit_time
- ) n on n.visit_date = d.day::date and n.visit_time = s.time_window;
+ ) n on n.visit_date = d.day::date and n.visit_time = w.time_window
+ where s.id = true;
 end $$;
 revoke all on function public.slot_availability(date,date) from public;
 grant execute on function public.slot_availability(date,date) to anon, authenticated, service_role;
+
+-- One-tap admin block; invoker RLS applies. Existing capacity/notes are untouched.
+create function public.block_schedule_windows(p_date date, p_windows text[])
+returns void language plpgsql security invoker set search_path = '' as $$
+begin
+ if coalesce((select auth.jwt()->'app_metadata'->>'role'), '') <> 'admin' then
+  raise exception using errcode = '42501', message = 'Admin session required';
+ end if;
+ if p_date is null or p_windows is null or cardinality(p_windows) not between 1 and 7 then
+  raise exception 'Choose a date and valid windows';
+ end if;
+ insert into public.slot_rules (date, time_window, blocked)
+ select p_date, w, true from (select distinct unnest(p_windows) as w) windows
+ on conflict (date, time_window) do update set blocked = true;
+end $$;
+revoke all on function public.block_schedule_windows(date,text[]) from public;
+grant execute on function public.block_schedule_windows(date,text[]) to authenticated;
 
 -- Claims prevent concurrent/retried sends from duplicating an accepted message.
 -- An uncertain provider result stays claimed for manual review rather than retrying.

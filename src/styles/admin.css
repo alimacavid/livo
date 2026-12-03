@@ -2336,9 +2336,12 @@ button.danger:disabled {
 .slot-window { display: none; font-weight: 600; }
 .slot-jobs { display: grid; gap: 5px; }
 .slot-job { display: block; font-size: 12px; padding: 7px; background: #ffffffc9; color: #3e354c; border-radius: 6px; overflow-wrap: anywhere; }
-.schedule-defaults { margin-top: 24px; }
-.schedule-defaults summary { cursor: pointer; min-height: 44px; }
-#slot-defaults { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+.schedule-teams { margin-bottom: 20px; }
+.schedule-teams form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
+.schedule-teams .field { margin: 0; max-width: 180px; }
+.schedule-teams p { margin-bottom: 0; }
+.day-block-actions { display: grid; gap: 6px; }
+.day-block-actions button { width: 100%; min-width: 0; white-space: normal; }
 .phase2-dialog { position: fixed; margin: 0 0 0 auto; inset: 0; width: min(480px, 100%); max-width: 100%; height: 100dvh; max-height: 100dvh; border: 0; padding: 24px 24px max(24px, env(safe-area-inset-bottom)); color: #252132; background: #f5f4f8; overflow-y: auto; }
 .phase2-dialog::backdrop { background: #25213299; }
 .phase2-dialog .section-head { align-items: flex-start; gap: 12px; }
@@ -2352,4 +2355,4 @@ button.danger:disabled {
 .crew-text-section { border-top: 1px solid var(--line); margin-top: 24px; padding-top: 16px; }
 .sms-preview { white-space: pre-wrap; overflow-wrap: anywhere; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: white; }
 @media (max-width: 1100px) and (min-width: 761px) { .schedule-head, .schedule-day { grid-template-columns: 85px repeat(var(--windows), minmax(0, 1fr)); } .slot-cell { padding: 6px; } }
-@media (max-width: 760px) { .schedule-head { display: none; } .schedule-day { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; } .schedule-day-label { display: flex; align-items: center; justify-content: space-between; gap: 10px; } .slot-window { display: block; } .slot-cell { padding: 16px; min-height: 110px; } .schedule-toolbar .actions { gap: 8px; } }
+@media (max-width: 760px) { .schedule-head { display: none; } .schedule-day { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; } .schedule-day-label { display: block; } .day-block-actions { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; } .slot-window { display: block; } .slot-cell { padding: 16px; min-height: 110px; } .schedule-toolbar .actions { gap: 8px; } }

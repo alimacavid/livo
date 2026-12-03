@@ -10,7 +10,7 @@ export type SlotRule = {
   blocked: boolean;
   internal_note: string;
 };
-export type SlotSetting = { time_window: string; default_capacity: number };
+export type SlotSetting = { teams_available: number };
 export function addDays(date: string, days: number) {
   const d = new Date(date + "T12:00:00Z");
   d.setUTCDate(d.getUTCDate() + days);
@@ -24,11 +24,11 @@ export function slotState(
   window: string,
   bookings: Booking[],
   rules: SlotRule[],
-  settings: SlotSetting[],
+  settings: SlotSetting,
 ) {
   const rule = rules.find((r) => r.date === date && r.time_window === window);
   const capacity = rule?.capacity ??
-    settings.find((s) => s.time_window === window)?.default_capacity ?? 2;
+    settings.teams_available ?? 1;
   const jobs = bookings.filter((b) =>
     b.kind === "booking" && b.status !== "cancelled" && b.visit_date === date &&
     b.visit_time === window
@@ -47,4 +47,11 @@ export function slotState(
       ? "last"
       : "open",
   };
+}
+
+export type BlockPeriod = "morning" | "afternoon" | "day";
+export function blockWindows(period: BlockPeriod) {
+  return period === "day"
+    ? WINDOWS
+    : [period === "morning" ? "Morning" : "Afternoon"];
 }
