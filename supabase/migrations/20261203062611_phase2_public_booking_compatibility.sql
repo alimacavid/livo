@@ -4,7 +4,7 @@
 -- session=null; moving those rows to Needs a time requires a later UI change.
 begin;
 
-drop trigger enforce_slot_capacity on public.bookings;
+drop trigger if exists enforce_slot_capacity on public.bookings;
 
 create or replace function private.enforce_team_assignment() returns trigger
 language plpgsql security definer set search_path='' as $$
