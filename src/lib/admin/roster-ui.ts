@@ -216,7 +216,7 @@ export async function renderPeople() {
           }"><span class="switch-track" aria-hidden="true"></span>${
             p.active ? "Active" : "Off"
           }</button></div><h3 class="eyebrow">Skills</h3><div class="skill-list">${
-            p.skills.map(skill).join("") ||
+            p.skills.map(id => `<span class="trained-skill">${skill(id)}<small>${p.training_dates?.[id] ? 'Trained on '+esc(p.training_dates[id]) : 'Training date needed'}</small></span>`).join("") ||
             '<span class="muted">No verified skills yet</span>'
           }</div><footer><span>${
             daysWorked(state, p.id, localParts().date)
@@ -281,15 +281,20 @@ function editPerson(existing?: Person) {
       person.active ? "checked" : ""
     }/> Active</label><fieldset class="skill-checkboxes"><legend>LIVO service skills</legend>${
       skillCatalog.map((s) =>
-        `<label class="check"><input type="checkbox" name="skills" value="${
+        `<div class="training-skill-row"><label class="check"><input type="checkbox" name="skills" value="${
           esc(s.id)
         }" ${person.skills.includes(s.id) ? "checked" : ""}/> ${
           esc(s.name)
-        }</label>`
+        }</label><label class="field training-date" ${person.skills.includes(s.id) ? '' : 'hidden'}>Trained on<span class="sr-only"> ${esc(s.name)}</span><input type="date" name="trained:${esc(s.id)}" value="${esc(person.training_dates?.[s.id] || '')}" ${person.skills.includes(s.id) ? 'required' : 'disabled'}/></label></div>`
       ).join("")
     }</fieldset><button class="primary">Save person</button></form>`,
   );
   const form = el.querySelector("form")!;
+  form.querySelectorAll<HTMLInputElement>('[name=skills]').forEach(input => input.onchange = () => {
+    const row=input.closest('.training-skill-row')!, date=row.querySelector<HTMLInputElement>('input[type=date]')!, label=row.querySelector<HTMLElement>('.training-date')!;
+    label.hidden=!input.checked;date.disabled=!input.checked;date.required=input.checked;
+    if (input.checked) date.focus();
+  });
   form.onsubmit = (e) => {
     e.preventDefault();
     void run(form, async () => {
@@ -305,6 +310,7 @@ function editPerson(existing?: Person) {
         role: f.get("role"),
         active: f.has("active"),
         skills: f.getAll("skills").map(String),
+        training_dates: Object.fromEntries(f.getAll("skills").map(id => [String(id),String(f.get("trained:"+id) || "")])),
       });
       const photo = (form.elements.namedItem("photo") as HTMLInputElement).files
         ?.[0];

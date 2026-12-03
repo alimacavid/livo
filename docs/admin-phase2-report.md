@@ -1,3 +1,5 @@
+Latest update: [People skill training dates](admin-training-dates-report.md).
+
 Latest update: [Service needs and job-first team-up](admin-service-needs-report.md).
 
 Latest update: [Grouped skills, planning board and admin sign-in routing](admin-planning-report.md).

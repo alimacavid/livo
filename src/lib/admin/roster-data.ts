@@ -4,6 +4,7 @@ import {
   type DailyTeam,
   type ServiceNeeds,
   missingNeeds,
+  validTrainingDate,
   datePlus,
   eligibleTeam,
   mappedSession,
@@ -125,6 +126,7 @@ export async function loadRoster(): Promise<Roster> {
       skills: skills.filter((s) => s.person_id === p.id).map((s) =>
         s.skill_id
       ),
+      training_dates: Object.fromEntries(skills.filter(s => s.person_id === p.id).map(s => [s.skill_id,s.trained_on])),
       photo_url: urls.find((u) => u.path === p.photo_path)?.signedUrl,
     })),
     teams,
@@ -178,7 +180,13 @@ function validateDemo(state: Roster, jobs: Booking[]) {
   }
 }
 export async function savePerson(person: Person, photo?: File) {
-  const awaitedSkills = (await loadRoster()).skills || DEFAULT_SKILLS;
+  const roster = await loadRoster(), awaitedSkills = roster.skills || DEFAULT_SKILLS;
+  const previous = roster.people.find(p => p.id === person.id);
+  for (const id of person.skills) {
+    const date = person.training_dates?.[id];
+    if ((date != null && !validTrainingDate(date)) || (!date && !previous?.skills.includes(id))) throw new Error("Choose a valid Trained on date for each newly ticked skill.");
+  }
+  person = {...person, training_dates:Object.fromEntries(person.skills.map(id => [id,person.training_dates?.[id] || previous?.training_dates?.[id] || null]))};
   if (
     photo &&
     (!["image/jpeg", "image/png", "image/webp"].includes(photo.type) ||
@@ -222,6 +230,7 @@ export async function savePerson(person: Person, photo?: File) {
     p_role: person.role,
     p_active: person.active,
     p_skills: person.skills,
+    p_training_dates: person.training_dates,
     p_photo_path: person.photo_path,
   };
   await rpc("admin_save_person", args);

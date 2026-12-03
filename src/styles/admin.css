@@ -2505,3 +2505,9 @@ button.danger:disabled {
 .planning-job-wrap { margin:8px 0 14px; border:1px solid var(--line); border-radius:12px; overflow:hidden; }
 .planning-job-wrap .planning-job { margin:0; border-radius:0; border:0; border-left:4px solid var(--purple); align-items:flex-start; }
 .planning-job-wrap .auto-team-job { width:100%; min-height:44px; padding:8px 12px; text-align:left; border-top:1px solid var(--line); border-radius:0; }
+.trained-skill { display:flex; flex-direction:column; gap:4px; }
+.trained-skill small { color:var(--muted); font-size:12px; }
+.training-skill-row { border-bottom:1px solid var(--line); padding:10px 0; }
+.training-skill-row .training-date { margin:8px 0 0 28px; }
+.training-skill-row .training-date[hidden] { display:none; }
+.training-skill-row input[type=date] { max-width:100%; min-width:0; }
