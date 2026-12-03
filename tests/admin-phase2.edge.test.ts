@@ -126,16 +126,23 @@ Deno.test("crew message reveals first name and last initial only, and exact acce
   assert(!digest.includes("Use side door"));
 });
 Deno.test("crew previews and nightly digests use the assigned session, retaining legacy fallback", () => {
-  const reassigned = { ...job, session: "Evening" };
-  assert(crewMessage(reassigned).includes(", Evening."));
+  const reassigned = { ...job, session: "Midday", session_length: 2 };
+  assert(crewMessage(reassigned).includes(", Midday + Afternoon."));
   assert(!crewMessage(reassigned).includes(", Morning."));
   assert(
     nightlyMessage(job.visit_date, [reassigned]).includes(
-      "Evening · House cleaning",
+      "Midday + Afternoon · House cleaning",
     ),
   );
   assert(crewMessage({ ...job, session: null }).includes("Time to confirm"));
   assert(crewMessage(job).includes(", Morning."));
+  assert(crewMessage({ ...job, session: "Evening" }).includes("Evening (old)"));
+  const ordered = nightlyMessage(job.visit_date, [{
+    ...job,
+    id: "late",
+    session: "Afternoon",
+  }, { ...job, id: "early", session: "Morning", session_length: 2 }]);
+  assert(ordered.indexOf("Morning + Midday") < ordered.indexOf("\nAfternoon"));
 });
 Deno.test("Vancouver 7pm and next-day arithmetic follow timezone rules and year rollover", () => {
   assert(vancouverParts(new Date("2026-12-04T03:00:00Z")).hour === 19);

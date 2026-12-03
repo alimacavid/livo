@@ -77,6 +77,7 @@ export type Booking = {
   team_id?: string | null;
   session?: 'Morning' | 'Midday' | 'Afternoon' | 'Evening' | null;
   admin_service_id?: string | null;
+  session_length?: number;
   crew_notified_at?: string | null;
   admin_notes?: string | null;
   is_paid?: boolean | null;
@@ -207,14 +208,14 @@ export function bookingMatchesTab(
 // Arrival windows come from the site's service catalogue. Unknown windows need an agreed time.
 const END_MINUTES: Record<string, number> = {
   Morning: 630,
-  Midday: 810,
-  Afternoon: 990,
-  Evening: 1200, // Admin-approved session, 5–8 pm; not a public catalogue window.
+  Midday: 840,
+  Afternoon: 1020,
   "Early Turnover": 780,
   "Standard Turnover": 900,
   "Late Turnover": 960,
 };
 export function bookingWindow(b: Booking) {
+  if (b.session === 'Evening' || (!b.session && b.visit_time === 'Evening')) return 'Evening (old)';
   return b.session === undefined ? b.visit_time : b.session || 'Needs a time';
 }
 export function lateMinutes(b: Booking, now = new Date()) {

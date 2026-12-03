@@ -1,110 +1,241 @@
-# LIVO Admin Phase 2 — People, Daily team-up and Schedule
+# LIVO Admin Phase 2 — final three-session scheduling
 
-Branch: `admin-phase2`. This rework starts from `93821f6`; the earlier branch history remains intact. **Admin side only in this step. No SQL applied, storage bucket created, real uploads/messages sent, functions/site deployed, or merge performed.** Changes are kept local because pushing this repository automatically starts a Netlify preview deployment.
+Branch: `admin-phase2`. This update starts at `4e3dce2`. It retains People, Daily team-up, the existing LIVO sidebar and private photos, and replaces the four-session schedule with the final model below. Push to GitHub/Netlify preview is authorized. **No SQL is applied, no Edge Functions are deployed, and no merge is performed.**
 
-## Sessions and source hours
+## Final operating sessions (admin only)
 
-Exactly four sessions are available in admin:
+| Session | Admin hours |
+|---|---|
+| Morning | 8:00–10:30 am |
+| Midday | 11:00 am–2:00 pm |
+| Afternoon | 2:30–5:00 pm |
 
-| Session | Hours | Source |
+Evening is removed from active columns, selection menus, team capacity, block controls and timing calculations. Historical bookings remain readable in a separate **Evening (old)** list and in booking detail/Today/crew previews. They reserve no current sessions, even if they retain an old team link. Choosing a current session explicitly moves an old booking into the new model. Retired Evening blocks/notes are archived in a private, non-API table instead of silently dropped.
+
+The public booking page, public API module and `services.ts` are unchanged. Admin's Midday/Afternoon operating hours intentionally override the public catalogue's old arrival-window hours for this admin-only step.
+
+## Exact turnover hours from services.ts
+
+| Booking window | Exact hours in source | Admin mapping |
 |---|---|---|
-| Morning | 8:00–10:30 am | `src/data/services.ts`, DAY_TIMES |
-| Midday | 11:00 am–1:30 pm | `src/data/services.ts`, DAY_TIMES |
-| Afternoon | 2:00–4:30 pm | `src/data/services.ts`, DAY_TIMES |
-| Evening | 5:00–8:00 pm | Confirmed by Ali in this chat; services.ts has no Evening window |
+| Early Turnover | **10:00 am–1:00 pm** | Morning |
+| Standard Turnover | **11:00 am–3:00 pm** | Midday |
+| Late Turnover | **1:00–4:00 pm** | Afternoon |
 
-The mapping follows the requested names, but **all three turnover ranges differ from their target session's hours**:
+These source ranges differ from the mapped admin sessions; the requested name mapping is used without changing original `visit_time` values. Agree a visit time and unknown windows remain without a session until admin chooses one.
 
-| Existing booking window | Hours in services.ts | Admin session |
-|---|---|---|
-| Early Turnover | 10:00 am–1:00 pm | Morning |
-| Standard Turnover | 11:00 am–3:00 pm | Midday |
-| Late Turnover | 1:00–4:00 pm | Afternoon |
-| Agree a visit time | No hours; “We confirm a suitable time with your quote” | Null / Needs a time until admin chooses |
+## Lunch
 
-Morning, Midday, Afternoon and Evening map to themselves. Unknown historical window names also remain unassigned rather than guessing. Original `visit_time` values are retained; session mapping groups the jobs for admin and does not rewrite customer arrival windows. The rounded ranges shown in the reference screenshot are not substituted for the services.ts hours. `services.ts` itself is unchanged.
+- Every dated team defaults to **12:00–12:30 pm** lunch. The break is always 30 minutes and is displayed **inside its Midday box**, including when a job spans Morning+Midday or Midday+Afternoon.
+- Ali confirmed the entire break must fit within 12:00–1:00, so start time is editable from **12:00 to 12:30**, latest end 1:00. UI, client validation and SQL enforce that boundary.
+- Lunch is saved per team/date, copied with yesterday's team roster, and never becomes a fourth session or consumes another capacity slot.
+- The 2:00–2:30 pm gap is not lunch and is not a bookable admin session.
 
-## People
+## Service lengths and automatic capacity
 
-- `/admin/people` replaces the staff list. `/admin/team` remains a compatibility alias rendering People.
-- Cards show photo/initials, name, phone, Lead/Crew, Active/Off switch, verified service skills and days worked. Add/edit and All/Active/Off filters are implemented.
-- Skills are tick boxes for all 14 published LIVO sub-services, derived from services.ts. A team's services are the union of its active members' skills; one qualified member is enough for a service.
-- Days worked counts distinct dated memberships through today, excluding future roster dates. This is roster history, not attendance/time-clock verification.
-- Existing staff rows migrate with the same IDs: manager/supervisor → Lead; crew → Crew. Existing name, phone, active flag, timestamps and crew lead references are retained. Skills start empty for admin verification, not guessed. With no historical rosters, migrated people initially have zero roster days.
-- New profile writes mirror legacy `staff` so existing booking crew selection and crew texts continue to work.
-- Person photos use the private `admin-people-photos` bucket, 5 MB maximum, JPEG/PNG/WebP. Object policies require an admin JWT; uploads are under a person-ID prefix. Admin-only signed read URLs expire in one hour. No public bucket URLs or service-role keys are used in the browser.
+- Schedule has an expandable **Service lengths** editor for all 14 LIVO services. Each service defaults to **1** and can be changed to **1, 2 or 3 sessions**. Examples such as Move-out/After-construction can be set to 2; no service is silently seeded with a non-default duration.
+- One-session jobs take one box. Two-session jobs can start Morning (Morning+Midday) or Midday (Midday+Afternoon). Three-session jobs can start Morning only. Jobs never skip a session or spill to another date.
+- Each team automatically has **3 sessions per day**, with no overlap in any session. The old editable Max jobs per session field is removed. SQL exposes a generated, read-only `max_sessions_per_day=3`.
+- One job card spans its occupied columns on desktop. On phone, a single connected job group contains the same card and its consecutive stacked session boxes; the card is not duplicated. Lunch remains in Midday within that group.
+- A two-session job plus a one-session job fills the day. Three separate one-session jobs also fill it. A three-session job fills the entire day. Cancelled and old Evening jobs do not occupy capacity; completed jobs retain their used sessions.
+- Eligibility checks every occupied session for existing work and team/global blocks, in addition to skills and the active daily Lead. Service filtering does not change occupancy.
+- Bookings store `session_length` as a duration snapshot. Service length changes update pending future jobs atomically; changes that cause overlap or no longer fit are refused. Completed/cancelled/past jobs retain their historical snapshot. Assignment uses the current service length.
+- The SQL repeats range, qualification, block and overlap checks under the existing schedule transaction lock, including cancelled/completed restores. A migration-boundary check refuses pre-existing future overlaps rather than guessing which job to move.
 
-## Daily team-up
+## People, team-up and existing admin behavior retained
 
-- `/admin/team-up`: date picker and previous/next/Today, active Not in a team pool, Off list, coloured team headers, vehicle, members, daily Lead and Can do today service chips.
-- Drag people between teams or back to the pool. Every drag also has a tap/keyboard Move person dialog; individual remove buttons return people to the pool.
-- A person can belong to at most one team on a date. Lead must be an active Lead who is a member of that day's team.
-- Add/edit/remove teams. Names, vehicles, membership and Lead are saved per date. Team identities and their `max_jobs_per_session` setting persist, default 1 (configurable 1–10).
-- Copy yesterday is non-destructive: only an empty target date may be copied; active members and still-valid Leads are copied. Jobs and session blocks are not copied. Off people are omitted.
-- Removing a team with linked jobs is refused until the jobs are unassigned. A person/skill/Lead change that would invalidate pending/future booked work is refused with a reassign-first message.
+People cards retain private photo uploads/signed URLs, Lead/Crew, Active/Off, verified service checkboxes and dated roster-day counts. Existing staff IDs and `crew_lead_id` links stay intact. Daily rosters retain drag/tap moves, vehicle, membership, Lead, service coverage, copy-yesterday and removal guards. Day/Week views, service filter, Needs a time/No team queues, internal notes, per-team/session blocks, Block day and Block for all teams remain.
 
-## Schedule and booking compatibility
+The real LIVO sidebar/logo, outline icons, active highlight, divider, Soon tags and Ali Javid / Owner + Log out are preserved. People/Team-up links remain in the phone More menu. No sidebar redesign was introduced in this step.
 
-- Day and Week views. Week groups seven dated sections, each with that day's teams as rows and exactly four session columns. Phone always shows one day, with team/session cards stacked.
-- Rows show member photos, names, Lead and vehicle. Job cards use service colours and show service/customer/area. Service filtering never reduces the underlying occupancy count.
-- Needs a time and No team queues are shown above the grid. The assignment panel offers only teams with the required skill, an active daily Lead, free capacity and no applicable block. Ambiguous legacy services require an explicit service review in that panel.
-- New nullable booking columns: `team_id`, `session`; `admin_service_id` records a reviewed service identity for legacy jobs whose original JSON is ambiguous. Structured service identities are backfilled where known.
-- Atomic database checks repeat client eligibility and capacity under the existing schedule transaction lock. Cancelled jobs do not occupy a slot; completed jobs still count toward the used slot. Restoring a cancelled/completed job is rechecked.
-- Per-team/per-session Block/Unblock, Block day per team, and Block for all teams with session selection and Block/Unblock are implemented. Global blocks also cover teams added later. A local unblock cannot override a global block. Existing jobs stay visible when blocked; blocks prevent new assignments. Internal notes are preserved and editable per cell.
-- Existing legacy window blocks migrate to global session blocks using the same mapping. Colliding notes are retained. Dates with all seven old windows blocked also get Evening blocked. Unmapped Agree a visit time rules remain in the untouched legacy table because no session can be inferred; they do not invent a new session block.
-- `crew_lead_id` remains the staff/person ID. Team assignment synchronizes it with the dated team's Lead; changing a team's Lead updates linked bookings. Unassigned jobs keep their manually chosen legacy crew lead. Changing a visit date in booking detail clears the old dated team assignment. Changing a session clears an unchanged old agreed start time to avoid showing a stale exact time.
-- Booking detail has team/session assignment controls. Today uses the selected session for labels, sorting and lateness (Evening ends at 8 pm); agreed start times still take precedence where applicable. Crew previews and nightly crew digests use the selected session, with a legacy fallback for old rows; no customer confirmation code was changed.
-- The old single Teams available control and old window-column admin model are removed. Legacy capacity overrides remain retained in the old rules; they are not guessed onto newly created teams. Legacy window tables/RPC remain for public compatibility. **The new team/session blocks and skill-based capacity are not connected to the public booking UI/API in this step.**
+Crew preview/digest source now displays multi-session spans and Evening (old), using the stored duration; the nightly query includes that duration. Those functions remain **undeployed**. Customer confirmation/auth functions remain unchanged.
 
-## Sidebar and phone More menu
+New team/session blocks, service lengths and skill-based capacity are still not connected to public customer availability in this step. The retained legacy public tables/RPC are not replaced by this admin update.
 
-The existing real LIVO logo, outline icons, active highlight, divider, Soon tags, Ali Javid / Owner and Log out are retained. Logo size is reduced slightly from 130×56 to 120×52. Schedule remains a live link without Soon. Team is replaced in the same position by People (person icon) and Team-up (group icon); both are in the phone More menu. The simpler sidebar in the design references was not adopted. Other sidebar items and the account area remain unchanged.
+## Files changed in this update
 
-## Files changed in this rework
+- `src/lib/admin/roster-model.ts`: three sessions, consecutive occupancy, service lengths, old Evening exclusion and lunch labels.
+- `src/lib/admin/roster-catalog.ts`: final admin operating hours; service catalogue identities still read from services.ts.
+- `src/lib/admin/roster-data.ts`: service-length CRUD, duration snapshots, fixed automatic capacity, dated lunch CRUD, legacy cache normalization.
+- `src/lib/admin/roster-ui.ts`: three-column grid, shared multi-session cards, service length editor, lunch controls, old Evening list, valid start-session choices, removal of per-team capacity input.
+- `src/lib/admin/model.ts`, `src/lib/admin/app.ts`: updated Midday/Afternoon timing and readable legacy labels in Today/booking detail.
+- `src/styles/admin.css`: three-column layout, spanning/connected job groups, lunch presentation and service settings.
+- `supabase/migrations/20261203060617_admin_three_sessions_lengths_lunch.sql`: the new, unapplied migration for this update. No older migration file was modified.
+- `supabase/functions/_shared/crew-message.ts`, `supabase/functions/crew-next-day/index.ts`: admin crew message span/legacy compatibility only; not deployed.
+- `tests/admin-roster.test.ts`, `tests/admin-phase2.browser.cjs`, `tests/admin-phase2.edge.test.ts`: updated/new multi-session, lunch, legacy and compatibility checks.
+- `docs/admin-phase2-report.md`: this final report, including full Phase 2 SQL in application order.
 
-- `src/components/admin/Navigation.astro`: People/Team-up links/icons, phone More links, slightly smaller existing logo.
-- `src/lib/admin/app.ts`: new admin renderers, booking team controls, session labels on Today, dated team cleared on reschedule.
-- `src/lib/admin/model.ts`: booking team/session/service fields and session-aware timing helpers.
-- `src/lib/admin/data.ts`: removed obsolete staff-list/global-window settings writers.
-- `src/lib/admin/phase2.ts`: retains existing crew preview/send controls; removed old Schedule/Team renderers.
-- `src/lib/admin/schedule-model.ts`: removed obsolete window-capacity model.
-- `src/lib/admin/roster-model.ts`: pure roster/session/service/eligibility/day-count rules.
-- `src/lib/admin/roster-catalog.ts`: service skills and source hours derived from services.ts; approved Evening hours.
-- `src/lib/admin/roster-data.ts`: admin-only roster RPCs, private photo storage, dated teams, blocks and assignment; isolated demo fixtures.
-- `src/lib/admin/roster-ui.ts`: People, team-up, Schedule, person/team/block/assignment editors and drag/tap controls.
-- `src/pages/admin/people.astro`, `src/pages/admin/team-up.astro`: new routes.
-- `src/pages/admin/team.astro`: compatibility alias to People.
-- `src/styles/admin.css`: new reference-based admin content layouts, service colours and responsive cards; preserved existing shell/sidebar styles except requested logo size and new More links.
-- `supabase/migrations/20261203053133_admin_people_skills_photos.sql`: people, skills, staff migration/mirroring, private photo bucket/policies.
-- `supabase/migrations/20261203053134_admin_daily_teams.sql`: teams, dated memberships/Leads, roster RPCs and locks.
-- `supabase/migrations/20261203053135_admin_team_sessions.sql`: booking columns/session backfill, migrated blocks, assignment/integrity checks, capacity and block RPCs.
-- `supabase/functions/_shared/crew-message.ts`, `supabase/functions/crew-next-day/index.ts`: admin crew notifications follow the selected session; not deployed.
-- `tests/admin-roster.test.ts`: pure session/skills/eligibility/timing/day-count tests.
-- `tests/admin-phase2.browser.cjs`: updated end-to-end admin tests for this model and sidebar preservation.
-- `tests/admin-phase2.edge.test.ts`: crew session/legacy fallback regression test added.
-- `docs/admin-phase2-report.md`: this report and complete new SQL.
+Unchanged in this step: `src/pages/book.astro`, `src/lib/api.ts`, `src/data/services.ts`, `public/`, public layouts, redirects, send-booking-confirmation, customer-auth, People/team-up route files and sidebar component.
 
-No changes in this rework to `src/pages/book.astro`, `src/lib/api.ts`, `src/data/services.ts`, any files under `public/`, customer-auth, send-booking-confirmation, redirects or public layouts. Earlier migration files remain byte-for-byte unchanged; all database changes here are in the three new migration files.
+## Checks and limits
 
-## Checks
+- Production build: **32 generated pages** (31 index routes plus 404). All 31 index routes return HTTP 200.
+- Browser/admin TypeScript and both crew Edge Function type checks pass.
+- **24 Node tests** and **8 mocked Edge tests** pass. No real messages are sent.
+- **22 axe WCAG A/AA scans** at 1280px and 390px: zero violations and zero horizontal overflow. Desktop and phone renderings inspected.
+- Browser flows verify a two-session card appears once across Morning+Midday, both boxes count occupied, lunch remains in Midday and moves to 12:30–1:00, a 12:45 start is invalid, total team usage is 3/3 after another Afternoon job, a conflicting service-length increase is refused, old Evening stays readable without an active column, and existing People/team-up/skill/Lead/block behaviors still work.
+- Unit coverage additionally verifies both legal two-session starts, three-session all-day occupancy, no spill beyond Afternoon, occupied second-session conflicts, cancelled jobs, global block precedence, and old Evening exclusion.
+- PostgreSQL SQL/PLpgSQL parser: the new migration has **33 SQL statements and 12 PLpgSQL blocks**; all Phase 2 SQL below is parsed without execution. Full source blocks match migration files exactly. Public-file and earlier-migration diffs are empty. `git diff --check` passes.
 
-- Production build passes: 32 generated pages including 404. All 31 index routes return HTTP 200.
-- Browser/admin TypeScript check passes. Crew Edge Function type checks pass.
-- 21 Node tests pass (8 roster/session/timing tests plus 13 existing admin tests). Eight mocked Edge Function tests pass. No real provider calls occur.
-- 16 axe WCAG A/AA scans across 1280px and 390px report zero violations and no horizontal overflow: People, person editor, phone More, daily team-up, assignment panel, Schedule day/week, People with photos/skills, booking controls.
-- Browser flows cover photo preview, skills, Active/Off filters/toggles, drag and tap moves, team Lead, copy yesterday, one-job capacity, skill-restricted team choices, session selection, crew lead synchronization, individual/global/day blocks, preservation of jobs on blocked cells, notes, service filtering and refusing to deactivate a booked Lead.
-- Rendered desktop/phone team-up and Schedule inspected against supplied references. Existing sidebar/account area and requested icon links checked.
-- SQL and PL/pgSQL syntax parsed without executing SQL: 29 statements/2 PLpgSQL functions for people, 26/4 for daily teams, 43/9 for sessions. Public-file and earlier-migration diffs checked empty. `git diff --check` passes.
+Not performed: SQL application/runtime RLS, Storage/provider integration, live concurrency tests, function deployment or merge. The Netlify preview should be reviewed with `?demo=1`, since the new migrations are intentionally not applied. This fixture mode does not send or write live data.
 
-Not run: database application/runtime RLS and Storage tests, live concurrent booking transactions, real private uploads, real SMS delivery, deployed runtime/timezone integration, deployment or merge. These need an isolated Supabase environment when the SQL is authorized for application. The SQL below includes the admin policies, explicit grants/revocations, fixed search paths and transaction locks; it has not been represented as applied or live-verified.
+## Full final Phase 2 SQL — NOT APPLIED
 
-## Questions / decisions
+The complete versioned Phase 2 migration chain is printed below in application order. Existing Phase 1 migrations remain prerequisites. Historical files include the earlier four-session definitions; the **last migration is authoritative** and transitions the final active model to exactly three sessions while preserving legacy data. No historical migration was edited.
 
-Evening hours and days worked were clarified and implemented. No remaining question blocks this admin rework. The only unmapped legacy block type is Agree a visit time: it has no session, so its old rule is retained rather than assigned to an arbitrary session. If there are such rules in live data, admin should choose the intended session(s) during the later rollout review. Public team/session availability remains explicitly deferred to the next step.
+### 20261203043716_admin_phase2_slots_crew.sql
 
-## Full new migration SQL (not applied)
+```sql
+-- REVIEW ONLY: do not apply until the matching Edge Functions are reviewed.
+begin;
+-- One global team count; dated window rules override it without being reset.
+create table public.slot_settings (
+  id boolean primary key default true check (id),
+  teams_available integer not null default 1 check (teams_available between 0 and 100)
+);
+insert into public.slot_settings (id) values (true);
+create table public.slot_windows (time_window text primary key);
+insert into public.slot_windows (time_window) values
+ ('Morning'), ('Midday'), ('Afternoon'), ('Early Turnover'),
+ ('Standard Turnover'), ('Late Turnover'), ('Agree a visit time');
+create table public.slot_rules (
+  date date not null,
+  time_window text not null references public.slot_windows(time_window),
+  capacity integer check (capacity between 0 and 100),
+  blocked boolean not null default false,
+  internal_note text not null default '' check (length(internal_note) <= 10000),
+  primary key (date, time_window)
+);
+alter table public.slot_settings enable row level security;
+alter table public.slot_windows enable row level security;
+alter table public.slot_rules enable row level security;
+revoke all on public.slot_settings, public.slot_windows, public.slot_rules from anon, authenticated;
+grant select on public.slot_windows to authenticated;
+grant select, update on public.slot_settings to authenticated;
+grant select, insert, update, delete on public.slot_rules to authenticated;
+grant all on public.slot_settings, public.slot_windows, public.slot_rules to service_role;
+create policy admin_slot_windows on public.slot_windows for select to authenticated
+ using ((select auth.jwt()->'app_metadata'->>'role') = 'admin');
+create policy admin_slot_settings on public.slot_settings for all to authenticated
+ using ((select auth.jwt()->'app_metadata'->>'role') = 'admin')
+ with check ((select auth.jwt()->'app_metadata'->>'role') = 'admin');
+create policy admin_slot_rules on public.slot_rules for all to authenticated
+ using ((select auth.jwt()->'app_metadata'->>'role') = 'admin')
+ with check ((select auth.jwt()->'app_metadata'->>'role') = 'admin');
+alter table public.bookings add column crew_notified_at timestamptz;
+create index bookings_slot_capacity_idx on public.bookings(visit_date, visit_time)
+ where kind = 'booking' and status <> 'cancelled';
 
-Apply order, when separately authorized: existing Phase 1/Phase 2 prerequisite migrations, then these three files in timestamp order. No earlier migration was rewritten in this rework.
+create schema if not exists private;
+revoke all on schema private from public;
+-- Serialize capacity-affecting writes, including admin reschedules and rules.
+-- One short transaction lock avoids lock-order deadlocks across whole-day edits.
+create function private.lock_schedule() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+ perform pg_catalog.pg_advisory_xact_lock(7420162);
+ return null;
+end $$;
+create trigger lock_booking_schedule before insert or update or delete on public.bookings
+ for each statement execute function private.lock_schedule();
+create trigger lock_slot_rules before insert or update or delete on public.slot_rules
+ for each statement execute function private.lock_schedule();
+create trigger lock_slot_settings before insert or update or delete on public.slot_settings
+ for each statement execute function private.lock_schedule();
+
+-- Definer is needed to count all jobs regardless of the caller's RLS visibility.
+-- Trigger only; never callable as a public API.
+create function private.enforce_slot_capacity() returns trigger
+language plpgsql security definer set search_path = '' as $$
+declare cap integer; is_blocked boolean;
+begin
+ if new.kind <> 'booking' or new.status = 'cancelled' then return new; end if;
+ if TG_OP = 'UPDATE' then
+  if old.kind = 'booking' and old.status <> 'cancelled'
+   and old.visit_date = new.visit_date and old.visit_time = new.visit_time then
+   return new;
+  end if;
+ end if;
+ select coalesce(r.capacity, s.teams_available), coalesce(r.blocked, false)
+ into cap, is_blocked from public.slot_windows w
+ cross join public.slot_settings s
+ left join public.slot_rules r on r.time_window = w.time_window and r.date = new.visit_date
+ where s.id = true and w.time_window = new.visit_time;
+ if cap is null or is_blocked or (select count(*) from public.bookings b
+  where b.kind = 'booking' and b.status <> 'cancelled'
+   and b.visit_date = new.visit_date and b.visit_time = new.visit_time and b.id <> new.id) >= cap then
+  raise exception using errcode = 'P0001', message = 'slot_unavailable';
+ end if;
+ return new;
+end $$;
+revoke all on function private.lock_schedule(), private.enforce_slot_capacity() from public;
+create trigger enforce_slot_capacity before insert or update on public.bookings
+ for each row execute function private.enforce_slot_capacity();
+
+-- Deliberately privileged, read-only aggregate boundary: raw bookings/rules stay
+-- private. No counts, capacity, notes, customer fields or reasons can be returned.
+create function public.slot_availability(start_date date, end_date date)
+returns table(date date, "window" text, available boolean)
+language plpgsql stable security definer set search_path = '' as $$
+begin
+ if start_date is null or end_date is null or end_date < start_date
+  or end_date - start_date > 61 then
+  raise exception 'Choose a range of at most 62 days';
+ end if;
+ return query
+ select d.day::date, w.time_window,
+  not coalesce(r.blocked, false) and coalesce(n.booked, 0) < coalesce(r.capacity, s.teams_available)
+ from pg_catalog.generate_series(start_date::timestamp, end_date::timestamp, interval '1 day') d(day)
+ cross join public.slot_windows w
+ cross join public.slot_settings s
+ left join public.slot_rules r on r.date = d.day::date and r.time_window = w.time_window
+ left join (
+  select b.visit_date, b.visit_time, count(*) booked from public.bookings b
+  where b.kind = 'booking' and b.status <> 'cancelled'
+   and b.visit_date between start_date and end_date group by b.visit_date, b.visit_time
+ ) n on n.visit_date = d.day::date and n.visit_time = w.time_window
+ where s.id = true;
+end $$;
+revoke all on function public.slot_availability(date,date) from public;
+grant execute on function public.slot_availability(date,date) to anon, authenticated, service_role;
+
+-- One-tap admin block; invoker RLS applies. Existing capacity/notes are untouched.
+create function public.block_schedule_windows(p_date date, p_windows text[])
+returns void language plpgsql security invoker set search_path = '' as $$
+begin
+ if coalesce((select auth.jwt()->'app_metadata'->>'role'), '') <> 'admin' then
+  raise exception using errcode = '42501', message = 'Admin session required';
+ end if;
+ if p_date is null or p_windows is null or cardinality(p_windows) not between 1 and 7 then
+  raise exception 'Choose a date and valid windows';
+ end if;
+ insert into public.slot_rules (date, time_window, blocked)
+ select p_date, w, true from (select distinct unnest(p_windows) as w) windows
+ on conflict (date, time_window) do update set blocked = true;
+end $$;
+revoke all on function public.block_schedule_windows(date,text[]) from public;
+grant execute on function public.block_schedule_windows(date,text[]) to authenticated;
+
+-- Claims prevent concurrent/retried sends from duplicating an accepted message.
+-- An uncertain provider result stays claimed for manual review rather than retrying.
+create table public.crew_sms_log (
+ id uuid primary key default gen_random_uuid(),
+ dedupe_key text not null unique,
+ booking_id uuid references public.bookings(id) on delete set null,
+ staff_id uuid not null references public.staff(id),
+ state text not null default 'sending' check (state in ('sending','sent','failed','unknown')),
+ created_at timestamptz not null default now(),
+ sent_at timestamptz,
+ provider_sid text
+);
+alter table public.crew_sms_log enable row level security;
+revoke all on public.crew_sms_log from anon, authenticated;
+grant select on public.crew_sms_log to authenticated;
+grant all on public.crew_sms_log to service_role;
+create policy admin_crew_sms_read on public.crew_sms_log for select to authenticated
+ using ((select auth.jwt()->'app_metadata'->>'role') = 'admin');
+commit;
+```
 
 ### 20261203053133_admin_people_skills_photos.sql
 
@@ -522,5 +653,204 @@ revoke all on function public.admin_assign_job(uuid,uuid,text,text),public.admin
  public.admin_set_session_blocks(date,uuid,text[],boolean,text) from public;
 grant execute on function public.admin_assign_job(uuid,uuid,text,text),public.admin_remove_daily_team(date,uuid),
  public.admin_set_session_blocks(date,uuid,text[],boolean,text) to authenticated;
+commit;
+```
+
+### 20261203060617_admin_three_sessions_lengths_lunch.sql
+
+```sql
+-- REVIEW ONLY: new admin model; do not apply or deploy in this task.
+begin;
+alter table public.admin_services add column session_length integer not null default 1 check(session_length between 1 and 3);
+alter table public.bookings add column session_length integer not null default 1 check(session_length between 1 and 3);
+alter table public.daily_teams add column lunch_start time not null default '12:00'
+ check(lunch_start between time '12:00' and time '12:30');
+-- Archive retired blocks, preserving their notes without exposing an active Evening.
+create table private.legacy_evening_session_blocks as select * from public.session_blocks where session='Evening';
+alter table private.legacy_evening_session_blocks enable row level security;
+revoke all on private.legacy_evening_session_blocks from public,anon,authenticated;
+delete from public.session_blocks where session='Evening';
+alter table public.session_blocks add constraint session_blocks_three_sessions check(session in ('Morning','Midday','Afternoon'));
+alter table public.teams drop column max_jobs_per_session;
+alter table public.teams add column max_sessions_per_day integer generated always as (3) stored;
+-- Keep Evening in bookings' historical check so old rows stay readable.
+alter table public.bookings add constraint assigned_job_fits_day check(
+ team_id is null or session='Evening' or session='Morning'
+ or (session='Midday' and session_length<=2) or (session='Afternoon' and session_length=1));
+create or replace function private.window_session(window_name text) returns text
+language sql immutable set search_path='' as $$
+ select case window_name when 'Morning' then 'Morning' when 'Midday' then 'Midday'
+ when 'Afternoon' then 'Afternoon' when 'Early Turnover' then 'Morning'
+ when 'Standard Turnover' then 'Midday' when 'Late Turnover' then 'Afternoon' else null end
+$$;
+create function private.job_span(start_session text,length integer) returns text[]
+language sql immutable set search_path='' as $$
+ select case when array_position(array['Morning','Midday','Afternoon'],start_session) is null
+  or length not between 1 and 3 or array_position(array['Morning','Midday','Afternoon'],start_session)+length-1>3
+ then '{}'::text[] else (array['Morning','Midday','Afternoon'])[
+  array_position(array['Morning','Midday','Afternoon'],start_session):
+  array_position(array['Morning','Midday','Afternoon'],start_session)+length-1] end
+$$;
+revoke all on function private.job_span(text,integer) from public;
+create or replace function private.enforce_team_assignment() returns trigger
+language plpgsql security definer set search_path='' as $$
+declare lead uuid; svc text; length integer; span text[]; changed boolean:=true;
+begin
+ if TG_OP='INSERT' then
+  if new.session is null then new.session:=private.window_session(new.visit_time); end if;
+ else
+  if new.visit_time is distinct from old.visit_time and new.session is not distinct from old.session then
+   new.session:=private.window_session(new.visit_time); end if;
+  if new.session is distinct from old.session and new.scheduled_start_at is not distinct from old.scheduled_start_at then
+   new.scheduled_start_at:=null; end if;
+  changed:=new.team_id is distinct from old.team_id or new.session is distinct from old.session
+   or new.visit_date is distinct from old.visit_date or new.admin_service_id is distinct from old.admin_service_id
+   or new.session_length is distinct from old.session_length or new.division is distinct from old.division
+   or new.sub_service is distinct from old.sub_service or new.items is distinct from old.items
+   or new.kind is distinct from old.kind or old.status='cancelled' or (old.status='completed' and new.status<>'completed');
+ end if;
+ if new.visit_time='Evening' and new.session is null then
+  if TG_OP='INSERT' then raise exception 'Evening is retired; choose a current session';
+  elsif old.visit_time is distinct from 'Evening' and old.session is distinct from 'Evening' then
+   raise exception 'Evening is retired; choose a current session'; end if;
+ end if;
+ if new.session='Evening' then
+  if TG_OP='UPDATE' then
+   if old.session='Evening' and new.visit_date=old.visit_date and new.team_id is not distinct from old.team_id then return new; end if;
+  end if;
+  raise exception 'Evening is an old session. Choose Morning, Midday or Afternoon';
+ end if;
+ svc:=private.job_service(new);
+ if changed then
+  select s.session_length into length from public.admin_services s where s.id=svc;
+  new.session_length:=coalesce(length,new.session_length,1);
+ end if;
+ if new.kind<>'booking' or new.status='cancelled' or new.team_id is null then return new; end if;
+ select d.lead_id into lead from public.daily_teams d where d.date=new.visit_date and d.team_id=new.team_id;
+ if lead is not null then new.crew_lead_id:=lead; end if;
+ if not changed then return new; end if;
+ span:=private.job_span(new.session,new.session_length);
+ if cardinality(span)<>new.session_length then raise exception 'This service does not fit from the selected session'; end if;
+ if not exists(select 1 from public.daily_team_members m join public.people p on p.id=m.person_id
+  where m.date=new.visit_date and m.team_id=new.team_id and p.id=lead and p.active and p.role='Lead') then
+  raise exception 'This team needs an active Lead'; end if;
+ if svc is null or not exists(select 1 from public.daily_team_members m join public.people p on p.id=m.person_id
+  join public.person_skills s on s.person_id=p.id where m.date=new.visit_date and m.team_id=new.team_id and p.active and s.service_id=svc) then
+  raise exception 'This team does not cover the service'; end if;
+ if exists(select 1 from public.session_blocks b where b.date=new.visit_date and b.session=any(span) and b.blocked
+  and (b.team_id is null or b.team_id=new.team_id)) then raise exception 'One of the required team sessions is blocked'; end if;
+ if exists(select 1 from public.bookings b where b.id<>new.id and b.kind='booking' and b.status<>'cancelled'
+  and b.visit_date=new.visit_date and b.team_id=new.team_id and private.job_span(b.session,b.session_length) && span) then
+  raise exception 'This team already has work in one of the required sessions'; end if;
+ return new;
+end $$;
+create or replace function private.check_roster_integrity() returns trigger
+language plpgsql security definer set search_path='' as $$
+declare b public.bookings; lead uuid; svc text;
+begin
+ for b in select * from public.bookings where kind='booking' and status not in ('cancelled','completed') and team_id is not null
+  and session<>'Evening' and visit_date>=(now() at time zone 'America/Vancouver')::date loop
+  select d.lead_id into lead from public.daily_teams d where d.date=b.visit_date and d.team_id=b.team_id;
+  svc:=private.job_service(b);
+  if cardinality(private.job_span(b.session,b.session_length))<>b.session_length then raise exception 'A booked service no longer fits this day'; end if;
+  if not exists(select 1 from public.daily_team_members m join public.people p on p.id=m.person_id
+    where m.date=b.visit_date and m.team_id=b.team_id and p.id=lead and p.active and p.role='Lead')
+   or not exists(select 1 from public.daily_team_members m join public.people p on p.id=m.person_id join public.person_skills s on s.person_id=p.id
+    where m.date=b.visit_date and m.team_id=b.team_id and p.active and s.service_id=svc) then
+   raise exception 'Reassign booked jobs before changing this team, Lead or skill'; end if;
+ end loop;
+ if exists(select 1 from public.bookings j cross join lateral unnest(private.job_span(j.session,j.session_length)) occupied(session)
+  where j.kind='booking' and j.status<>'cancelled' and j.team_id is not null and j.visit_date>=(now() at time zone 'America/Vancouver')::date
+  group by j.visit_date,j.team_id,occupied.session having count(*)>1) then
+  raise exception 'A team cannot use a session twice; reassign overlapping jobs first'; end if;
+ return null;
+end $$;
+create or replace function public.admin_save_daily_team(p_date date,p_team uuid,p_name text,p_vehicle text,p_capacity integer default 1)
+returns uuid language plpgsql security invoker set search_path='' as $$
+declare team uuid:=coalesce(p_team,gen_random_uuid());
+begin
+ if (select auth.jwt()->'app_metadata'->>'role') is distinct from 'admin' then raise exception using errcode='42501',message='Admin session required'; end if;
+ if p_capacity<>1 then raise exception 'Team capacity is automatic: three sessions per day'; end if;
+ perform pg_catalog.pg_advisory_xact_lock(7420162);
+ insert into public.teams(id,name,vehicle) values(team,p_name,p_vehicle)
+ on conflict(id) do update set name=excluded.name,vehicle=excluded.vehicle;
+ insert into public.daily_teams(date,team_id,name,vehicle) values(p_date,team,p_name,p_vehicle)
+ on conflict(date,team_id) do update set name=excluded.name,vehicle=excluded.vehicle;
+ return team;
+end $$;
+create or replace function public.admin_copy_yesterday(p_date date)
+returns void language plpgsql security invoker set search_path='' as $$
+begin
+ if (select auth.jwt()->'app_metadata'->>'role') is distinct from 'admin' then raise exception using errcode='42501',message='Admin session required'; end if;
+ perform pg_catalog.pg_advisory_xact_lock(7420162);
+ if exists(select 1 from public.daily_teams where date=p_date) then raise exception 'Copy teams onto an empty day; existing teams will not be replaced'; end if;
+ if not exists(select 1 from public.daily_teams where date=p_date-1) then raise exception 'Yesterday has no teams to copy'; end if;
+ insert into public.daily_teams(date,team_id,name,vehicle,lunch_start)
+ select p_date,team_id,name,vehicle,lunch_start from public.daily_teams where date=p_date-1;
+ insert into public.daily_team_members(date,person_id,team_id)
+ select p_date,m.person_id,m.team_id from public.daily_team_members m join public.people p on p.id=m.person_id where m.date=p_date-1 and p.active;
+ update public.daily_teams d set lead_id=y.lead_id from public.daily_teams y,public.people p
+ where d.date=p_date and y.date=p_date-1 and d.team_id=y.team_id and p.id=y.lead_id and p.active and p.role='Lead'
+ and exists(select 1 from public.daily_team_members m where m.date=p_date and m.team_id=d.team_id and m.person_id=p.id);
+end $$;
+create or replace function public.admin_assign_job(p_booking uuid,p_team uuid,p_session text,p_service text default null)
+returns void language plpgsql security invoker set search_path='' as $$
+begin
+ if (select auth.jwt()->'app_metadata'->>'role') is distinct from 'admin' then raise exception using errcode='42501',message='Admin session required'; end if;
+ if p_session is not null and p_session not in ('Morning','Midday','Afternoon') then raise exception 'Choose a current session'; end if;
+ perform pg_catalog.pg_advisory_xact_lock(7420162);
+ update public.bookings set team_id=p_team,session=p_session,admin_service_id=coalesce(p_service,admin_service_id)
+ where id=p_booking and kind='booking' and status<>'cancelled';
+ if not found then raise exception 'Active booking not found'; end if;
+end $$;
+grant update(session_length) on public.admin_services to authenticated;
+create policy admin_service_length_update on public.admin_services for update to authenticated
+ using((select auth.jwt()->'app_metadata'->>'role')='admin') with check((select auth.jwt()->'app_metadata'->>'role')='admin');
+create trigger lock_service_lengths before update on public.admin_services for each statement execute function private.lock_schedule();
+create function private.sync_service_session_length() returns trigger
+language plpgsql security definer set search_path='' as $$
+begin
+ if new.session_length is distinct from old.session_length then
+  update public.bookings b set session_length=new.session_length where b.kind='booking' and b.status not in ('cancelled','completed')
+   and b.visit_date>=(now() at time zone 'America/Vancouver')::date and private.job_service(b)=new.id;
+ end if; return new;
+end $$;
+revoke all on function private.sync_service_session_length() from public;
+create trigger sync_service_session_length after update on public.admin_services for each row execute function private.sync_service_session_length();
+create function public.admin_set_service_length(p_service text,p_length integer)
+returns void language plpgsql security invoker set search_path='' as $$
+begin
+ if (select auth.jwt()->'app_metadata'->>'role') is distinct from 'admin' then raise exception using errcode='42501',message='Admin session required'; end if;
+ perform pg_catalog.pg_advisory_xact_lock(7420162);
+ update public.admin_services set session_length=p_length where id=p_service;
+ if not found then raise exception 'Service not found'; end if;
+end $$;
+create function public.admin_set_team_lunch(p_date date,p_team uuid,p_start time)
+returns void language plpgsql security invoker set search_path='' as $$
+begin
+ if (select auth.jwt()->'app_metadata'->>'role') is distinct from 'admin' then raise exception using errcode='42501',message='Admin session required'; end if;
+ update public.daily_teams set lunch_start=p_start where date=p_date and team_id=p_team;
+ if not found then raise exception 'Team not found for this date'; end if;
+end $$;
+create or replace function public.admin_set_session_blocks(p_date date,p_team uuid,p_sessions text[],p_blocked boolean,p_note text default null)
+returns void language plpgsql security invoker set search_path='' as $$
+begin
+ if (select auth.jwt()->'app_metadata'->>'role') is distinct from 'admin' then raise exception using errcode='42501',message='Admin session required'; end if;
+ if p_sessions is null or cardinality(p_sessions) not between 1 and 3
+  or not p_sessions <@ array['Morning','Midday','Afternoon'] then raise exception 'Choose one to three current sessions'; end if;
+ perform pg_catalog.pg_advisory_xact_lock(7420162);
+ insert into public.session_blocks(date,scope,team_id,session,blocked,internal_note)
+ select p_date,coalesce(p_team::text,'all'),p_team,s,p_blocked,coalesce(p_note,'') from (select distinct unnest(p_sessions) s) sessions
+ on conflict(date,scope,session) do update set blocked=excluded.blocked,internal_note=coalesce(p_note,public.session_blocks.internal_note);
+end $$;
+revoke all on function public.admin_set_service_length(text,integer),public.admin_set_team_lunch(date,uuid,time) from public;
+grant execute on function public.admin_set_service_length(text,integer),public.admin_set_team_lunch(date,uuid,time) to authenticated;
+-- Reject a pre-existing overlap at the migration boundary instead of guessing
+-- which job to move. Existing Evening records have an empty span and are ignored.
+do $$ begin
+ if exists(select 1 from public.bookings j cross join lateral unnest(private.job_span(j.session,j.session_length)) occupied(session)
+  where j.kind='booking' and j.status<>'cancelled' and j.team_id is not null and j.visit_date>=(now() at time zone 'America/Vancouver')::date
+  group by j.visit_date,j.team_id,occupied.session having count(*)>1) then raise exception 'Review overlapping team jobs before applying three-session scheduling'; end if;
+end $$;
 commit;
 ```

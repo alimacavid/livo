@@ -154,7 +154,7 @@ function job(b: Booking, index = 1) {
     late = lateMinutes(b),
     fee = travel(b.address);
   const start = bookingStartTime(b);
-  const time = start
+  const time = bookingWindow(b) === "Evening (old)" ? "Evening (old)" : start
     ? new Intl.DateTimeFormat("en-CA", {
         timeZone: "America/Vancouver",
         hour: "numeric",
@@ -352,7 +352,7 @@ function bookingDetail() {
     content.innerHTML = '<p class="empty">Booking not found.</p>';
     return;
   }
-  content.innerHTML = `<p>${link("/admin/bookings", "← Bookings")}</p><div class="split"><div class="stack"><section class="panel"><h2>${esc(service(b))}</h2><div class="chips">${chip(b)}${b.kind === "quote" ? '<span class="chip">Quote request</span>' : ""}</div><dl class="detail-list"><dt>Customer</dt><dd>${link(customerPath(b.customer_phone), esc(b.customer_name))}<br/><a href="tel:${esc(phone(b.customer_phone))}">${esc(b.customer_phone)}</a><br/>${b.customer_email ? `<a href="mailto:${esc(encodeURIComponent(b.customer_email))}">${esc(b.customer_email)}</a>` : "<span class=muted>No email provided</span>"}</dd><dt>Address</dt><dd>${esc(b.address?.trim() || "No address")}</dd><dt>Service</dt><dd>${esc([b.division, b.sub_service, b.tier].filter(Boolean).join(" · "))}</dd><dt>Visit</dt><dd>${esc(b.visit_date)} · ${esc(b.visit_time)}</dd><dt>Access notes</dt><dd>${esc(b.access_notes || "None")}</dd><dt>Booking notes</dt><dd>${esc(b.notes || "None")}</dd><dt>Quote details</dt><dd>${esc(b.description || "None")}${b.photos?.length ? `<p>${b.photos.length} photo(s) stored privately.</p>` : ""}</dd></dl></section><section class="panel"><h2>Service & add-ons</h2>${priceDetails(b)}</section></div><section class="panel"><h2>Manage booking</h2><form id="booking-form"><label class="field">Status<select name="status">${Object.entries(
+  content.innerHTML = `<p>${link("/admin/bookings", "← Bookings")}</p><div class="split"><div class="stack"><section class="panel"><h2>${esc(service(b))}</h2><div class="chips">${chip(b)}${b.kind === "quote" ? '<span class="chip">Quote request</span>' : ""}</div><dl class="detail-list"><dt>Customer</dt><dd>${link(customerPath(b.customer_phone), esc(b.customer_name))}<br/><a href="tel:${esc(phone(b.customer_phone))}">${esc(b.customer_phone)}</a><br/>${b.customer_email ? `<a href="mailto:${esc(encodeURIComponent(b.customer_email))}">${esc(b.customer_email)}</a>` : "<span class=muted>No email provided</span>"}</dd><dt>Address</dt><dd>${esc(b.address?.trim() || "No address")}</dd><dt>Service</dt><dd>${esc([b.division, b.sub_service, b.tier].filter(Boolean).join(" · "))}</dd><dt>Visit</dt><dd>${esc(b.visit_date)} · ${esc(b.visit_time === "Evening" ? "Evening (old)" : b.visit_time)}</dd><dt>Access notes</dt><dd>${esc(b.access_notes || "None")}</dd><dt>Booking notes</dt><dd>${esc(b.notes || "None")}</dd><dt>Quote details</dt><dd>${esc(b.description || "None")}${b.photos?.length ? `<p>${b.photos.length} photo(s) stored privately.</p>` : ""}</dd></dl></section><section class="panel"><h2>Service & add-ons</h2>${priceDetails(b)}</section></div><section class="panel"><h2>Manage booking</h2><form id="booking-form"><label class="field">Status<select name="status">${Object.entries(
     STATUS,
   )
     .map(
@@ -369,7 +369,7 @@ function bookingDetail() {
     )
     .join(
       "",
-    )}</select></label><label class="field">Visit date<input name="visit_date" type="date" value="${esc(b.visit_date)}" required/></label><label class="field">Time / arrival window<input name="visit_time" value="${esc(b.visit_time)}" maxlength="80" required/></label><label class="field">Agreed start (Vancouver time)<input name="start_local" type="datetime-local" value="${b.scheduled_start_at ? localInput(b.scheduled_start_at) : ""}"/></label><small>Optional. Otherwise lateness starts at the end of the existing arrival window.</small><label class="field">Payment<select name="payment" ${b.kind === "quote" ? "disabled" : ""}><option value="unknown" ${b.is_paid == null ? "selected" : ""}>Unknown</option><option value="paid" ${b.is_paid === true ? "selected" : ""}>Paid</option><option value="unpaid" ${b.is_paid === false ? "selected" : ""}>Unpaid</option></select></label><label class="field">Internal notes<textarea name="admin_notes" maxlength="10000">${esc(b.admin_notes)}</textarea></label><div class="actions"><button class="primary" type="submit">Save changes</button></div><p class="muted">Changes do not send SMS or email.</p><div class="cancel-row">${b.status === "cancelled" ? `<button type="button" class="danger" data-delete-booking="${esc(b.id)}">Delete permanently</button>` : '<button type="button" class="danger" id="cancel">Cancel booking</button>'}</div></form></section></div>`;
+    )}</select></label><label class="field">Visit date<input name="visit_date" type="date" value="${esc(b.visit_date)}" required/></label><label class="field">Time / arrival window<input name="visit_time" value="${esc(b.visit_time === "Evening" ? "Evening (old)" : b.visit_time)}" maxlength="80" required/></label><label class="field">Agreed start (Vancouver time)<input name="start_local" type="datetime-local" value="${b.scheduled_start_at ? localInput(b.scheduled_start_at) : ""}"/></label><small>Optional. Otherwise lateness starts at the end of the existing arrival window.</small><label class="field">Payment<select name="payment" ${b.kind === "quote" ? "disabled" : ""}><option value="unknown" ${b.is_paid == null ? "selected" : ""}>Unknown</option><option value="paid" ${b.is_paid === true ? "selected" : ""}>Paid</option><option value="unpaid" ${b.is_paid === false ? "selected" : ""}>Unpaid</option></select></label><label class="field">Internal notes<textarea name="admin_notes" maxlength="10000">${esc(b.admin_notes)}</textarea></label><div class="actions"><button class="primary" type="submit">Save changes</button></div><p class="muted">Changes do not send SMS or email.</p><div class="cancel-row">${b.status === "cancelled" ? `<button type="button" class="danger" data-delete-booking="${esc(b.id)}">Delete permanently</button>` : '<button type="button" class="danger" id="cancel">Cancel booking</button>'}</div></form></section></div>`;
   attachCrewText(b, data);
   attachTeamAssignment(b);
   const form = $("booking-form") as HTMLFormElement;
@@ -395,7 +395,7 @@ function bookingDetail() {
         crew_lead_id: String(f.get("crew_lead_id")) || null,
         visit_date: String(f.get("visit_date")),
         ...(b.team_id && String(f.get("visit_date")) !== b.visit_date ? { team_id: null } : {}),
-        visit_time: String(f.get("visit_time")).trim(),
+        visit_time: String(f.get("visit_time")).trim() === "Evening (old)" ? "Evening" : String(f.get("visit_time")).trim(),
         scheduled_start_at: start ? fromVancouver(start) : null,
         admin_notes: String(f.get("admin_notes")),
         ...(b.kind === "quote"

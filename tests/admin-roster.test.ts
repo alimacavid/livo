@@ -4,14 +4,18 @@ import {
   datePlus,
   daysWorked,
   eligibleTeam,
+  lunchLabel,
   mappedSession,
   monday,
+  occupiedSessions,
+  oldEvening,
   type Roster,
   type Service,
   serviceOf,
   sessionOf,
   SESSIONS,
   teamBlocked,
+  teamJobs,
   teamSkills,
 } from "../src/lib/admin/roster-model.ts";
 import type { Booking } from "../src/lib/admin/model.ts";
@@ -82,7 +86,7 @@ const make = (): Roster => ({
     id: "team",
     name: "Team 1",
     vehicle: "Minivan",
-    max_jobs_per_session: 1,
+    max_sessions_per_day: 3,
   }],
   daily: [{ ...team }],
   members: ["lead", "crew", "off"].map((person_id) => ({
@@ -109,8 +113,8 @@ const job = (patch: Partial<Booking> = {}): Booking => ({
   admin_service_id: "house/standard",
   ...patch,
 });
-test("exactly four sessions and all legacy windows map conservatively", () => {
-  assert.deepEqual(SESSIONS, ["Morning", "Midday", "Afternoon", "Evening"]);
+test("exactly three sessions and all legacy windows map conservatively", () => {
+  assert.deepEqual(SESSIONS, ["Morning", "Midday", "Afternoon"]);
   for (
     const [window, session] of [["Early Turnover", "Morning"], [
       "Standard Turnover",
@@ -128,12 +132,12 @@ test("exactly four sessions and all legacy windows map conservatively", () => {
 test("Today uses the assigned session for display/lateness and keeps un-timed jobs un-timed", () => {
   const b = job({
     visit_date: "2026-12-04",
-    session: "Evening",
+    session: "Midday",
     visit_time: "Morning",
   });
-  assert.equal(bookingWindow(b), "Evening");
+  assert.equal(bookingWindow(b), "Midday");
   const seven = new Date("2026-12-05T00:00:00Z");
-  seven.setTime(+seven + (19 * 60 - localParts(seven).minutes) * 60000);
+  seven.setTime(+seven + (13 * 60 - localParts(seven).minutes) * 60000);
   assert.equal(lateMinutes(b, seven), 0);
   assert.equal(lateMinutes(b, new Date(+seven + 70 * 60000)), 10);
   assert.equal(timeKnown({ ...b, session: null }), false);
@@ -205,8 +209,7 @@ test("one job fills a team session; cancelled jobs and other sessions/dates do n
     ]),
   );
   assert(eligibleTeam(s, team, "Morning", "house/standard", [job()], "job"));
-  s.teams[0].max_jobs_per_session = 2;
-  assert(eligibleTeam(s, team, "Morning", "house/standard", [job()]));
+  assert.equal(s.teams[0].max_sessions_per_day, 3);
 });
 test("global blocks also cover later teams; local unblock cannot bypass a global block", () => {
   const s = make();
@@ -214,7 +217,7 @@ test("global blocks also cover later teams; local unblock cannot bypass a global
     date,
     scope: "all",
     team_id: null,
-    session: "Evening",
+    session: "Afternoon",
     blocked: true,
     internal_note: "private",
   });
@@ -222,14 +225,14 @@ test("global blocks also cover later teams; local unblock cannot bypass a global
     date,
     scope: "team",
     team_id: "team",
-    session: "Evening",
+    session: "Afternoon",
     blocked: false,
     internal_note: "",
   });
-  assert(teamBlocked(s, date, "team", "Evening"));
-  assert(teamBlocked(s, date, "new-team", "Evening"));
+  assert(teamBlocked(s, date, "team", "Afternoon"));
+  assert(teamBlocked(s, date, "new-team", "Afternoon"));
   assert(!teamBlocked(s, date, "team", "Morning"));
-  assert(!eligibleTeam(s, team, "Evening", "house/standard", []));
+  assert(!eligibleTeam(s, team, "Afternoon", "house/standard", []));
 });
 test("days worked counts distinct roster dates through today, and date arithmetic crosses year boundaries", () => {
   const s = make();
@@ -242,4 +245,59 @@ test("days worked counts distinct roster dates through today, and date arithmeti
   assert.equal(daysWorked(s, "off", "2026-12-03"), 0);
   assert.equal(datePlus("2026-12-31", 1), "2027-01-01");
   assert.equal(monday("2026-12-06"), "2026-11-30");
+});
+
+test("two-session jobs reserve both boxes and cannot spill past Afternoon", () => {
+  const state = make();
+  state.service_lengths = { "house/standard": 2 };
+  assert(eligibleTeam(state, team, "Morning", "house/standard", []));
+  assert(eligibleTeam(state, team, "Midday", "house/standard", []));
+  assert(!eligibleTeam(state, team, "Afternoon", "house/standard", []));
+  const long = job({ session_length: 2 });
+  assert.deepEqual(occupiedSessions(long), ["Morning", "Midday"]);
+  assert.equal(teamJobs([long], date, "team", "Midday").length, 1);
+  assert(!eligibleTeam(state, team, "Midday", "house/standard", [long]));
+  assert(
+    !eligibleTeam(state, team, "Morning", "house/standard", [
+      job({ session: "Midday" }),
+    ]),
+  );
+  assert(
+    eligibleTeam(state, team, "Morning", "house/standard", [
+      job({ session: "Afternoon" }),
+    ]),
+  );
+});
+test("three-session jobs consume the entire day; old Evening consumes none", () => {
+  const state = make();
+  state.service_lengths = { "house/standard": 3 };
+  assert(eligibleTeam(state, team, "Morning", "house/standard", []));
+  assert(!eligibleTeam(state, team, "Midday", "house/standard", []));
+  const all = job({ session_length: 3 });
+  assert.deepEqual(occupiedSessions(all), SESSIONS);
+  for (const session of SESSIONS) {
+    assert(
+      !eligibleTeam(
+        { ...state, service_lengths: {} },
+        team,
+        session,
+        "house/standard",
+        [all],
+      ),
+    );
+  }
+  const legacy = job({
+    session: "Evening",
+    visit_time: "Evening",
+    session_length: 3,
+  });
+  assert(oldEvening(legacy));
+  assert.equal(bookingWindow(legacy), "Evening (old)");
+  assert.deepEqual(occupiedSessions(legacy), []);
+  assert(eligibleTeam(state, team, "Morning", "house/standard", [legacy]));
+  assert.equal(mappedSession("Evening"), null);
+});
+test("Midday lunch is 30 minutes, retained inside the session", () => {
+  assert.equal(lunchLabel("12:00:00"), "12:00–12:30");
+  assert.equal(lunchLabel("12:30"), "12:30–13:00");
 });

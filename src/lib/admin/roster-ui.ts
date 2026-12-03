@@ -6,7 +6,9 @@ import {
   movePerson,
   removeDailyTeam,
   saveDailyTeam,
+  saveLunch,
   savePerson,
+  saveServiceLength,
   setBlocks,
   setLead,
 } from "./roster-data";
@@ -16,12 +18,17 @@ import {
   datePlus,
   daysWorked,
   eligibleTeam,
+  lunchLabel,
   membersOf,
   monday,
+  occupiedSessions,
+  oldEvening,
   type Person,
   type Roster,
+  serviceLength,
   serviceOf,
   type Session,
+  sessionLabel,
   sessionOf,
   SESSIONS,
   teamBlocked,
@@ -296,16 +303,13 @@ function editPerson(existing?: Person) {
 }
 function teamEditor(date: string, state: Roster, existing?: DailyTeam) {
   const teamId = existing?.team_id || crypto.randomUUID();
-  const setting = state.teams.find((t) => t.id === existing?.team_id);
   const el = panel(
     existing ? "Edit team" : "Add team",
     `<form><label class="field">Team name<input name="name" value="${
       esc(existing?.name)
     }" required maxlength="80"/></label><label class="field">Vehicle<input name="vehicle" value="${
       esc(existing?.vehicle)
-    }" maxlength="120" placeholder="e.g. Minivan"/></label><label class="field">Max jobs per session<input name="capacity" type="number" min="1" max="10" step="1" value="${
-      setting?.max_jobs_per_session ?? 1
-    }" required/></label><p class="muted">Capacity is saved per team; the default is one job per session.</p><button class="primary">Save team</button></form>`,
+    }" maxlength="120" placeholder="e.g. Minivan"/></label><p class="muted">Three sessions per day, with one job per session. Capacity is automatic.</p><button class="primary">Save team</button></form>`,
   );
   const form = el.querySelector("form")!;
   form.onsubmit = (e) => {
@@ -317,7 +321,6 @@ function teamEditor(date: string, state: Roster, existing?: DailyTeam) {
         teamId,
         String(f.get("name")),
         String(f.get("vehicle")),
-        Number(f.get("capacity")),
       );
       el.close();
       await renderTeamUp();
@@ -410,10 +413,7 @@ export async function renderTeamUp() {
               b.kind === "booking" && b.status !== "cancelled" &&
               b.visit_date === chosenDate && b.team_id === t.team_id
             ).length
-          } jobs booked today</span><span>Max per session: ${
-            state.teams.find((s) => s.id === t.team_id)?.max_jobs_per_session ??
-              1
-          }</span></div><div class="actions"><button data-edit-team="${
+          } jobs booked today</span><span>Max: 3 sessions per day</span></div><div class="actions"><button data-edit-team="${
             esc(t.team_id)
           }">Edit team</button><button class="danger" data-remove-team="${
             esc(t.team_id)
@@ -509,13 +509,66 @@ export async function renderTeamUp() {
 }
 function jobCard(job: Booking) {
   const id = serviceOf(job, ROSTER_SERVICES), svc = service(id || "");
+  const span = occupiedSessions(job);
   return `<button class="schedule-job service-${
     esc(svc?.division || "other")
   }" data-assign-job="${esc(job.id)}"><strong>${
     esc(svc?.name || bookingServiceName(job))
   }</strong><span>${esc(job.customer_name)}</span><small>${
     esc(city(job.address) || "Area not provided")
-  }</small></button>`;
+  }</small><span class="job-span-label">${
+    oldEvening(job) ? "Evening (old)" : span.join(" + ")
+  }${
+    !oldEvening(job) ? ` · ${job.session_length ?? 1} session(s)` : ""
+  }</span></button>`;
+}
+function sessionCell(
+  date: string,
+  state: Roster,
+  jobs: Booking[],
+  team: DailyTeam,
+  session: Session,
+) {
+  const booked = teamJobs(jobs, date, team.team_id, session),
+    blocked = teamBlocked(state, date, team.team_id, session);
+  const global = state.blocks.some((b) =>
+    b.date === date && b.session === session && b.team_id === null && b.blocked
+  );
+  return `<div class="team-session-cell ${
+    blocked
+      ? "session-blocked"
+      : booked.length
+      ? "session-full"
+      : "session-open"
+  }" data-session="${session}"><h4 class="cell-session">${session}<small>${
+    SESSION_HOURS[session]
+  }</small></h4>${
+    !booked.length
+      ? `<p class="session-status">${blocked ? "Blocked" : "Open"}</p>`
+      : ""
+  }<small class="slot-meta">${booked.length ? "Occupied" : "0 of 1 booked"}${
+    blocked && booked.length ? " · Blocked" : ""
+  }</small>${
+    session === "Midday"
+      ? `<div class="crew-lunch"><strong>Crew lunch · 30 min</strong><span>${
+        lunchLabel(team.lunch_start || "12:00")
+      }</span><button type="button" class="text-action" data-edit-lunch="${
+        esc(team.team_id)
+      }" data-day="${date}">Move lunch</button></div>`
+      : ""
+  }<div class="session-actions"><button class="text-action" data-cell-block="${
+    esc(global ? "all" : team.team_id)
+  }" data-day="${date}" data-session="${session}" data-blocked="${blocked}">${
+    blocked ? (global ? "Unblock for all teams" : "Unblock") : "Block"
+  }</button><button class="text-action" data-cell-note="${
+    esc(team.team_id)
+  }" data-day="${date}" data-session="${session}">Note</button>${
+    !blocked && !booked.length
+      ? `<button class="text-action" data-pick-job="${
+        esc(team.team_id)
+      }" data-day="${date}" data-session="${session}">Assign job</button>`
+      : ""
+  }</div></div>`;
 }
 function dayGrid(date: string, state: Roster, jobs: Booking[]) {
   const teams = state.daily.filter((t) => t.date === date);
@@ -526,8 +579,45 @@ function dayGrid(date: string, state: Roster, jobs: Booking[]) {
       `<div><strong>${s}</strong><small>${SESSION_HOURS[s]}</small></div>`
     ).join("")
   }</div>${
-    teams.map((t) =>
-      `<article class="team-session-row" data-schedule-team="${
+    teams.map((t) => {
+      const assigned = jobs.filter((j) =>
+        j.visit_date === date && j.team_id === t.team_id &&
+        occupiedSessions(j).length > 0
+      );
+      const used = new Set<Session>();
+      let cells = "";
+      for (const current of SESSIONS) {
+        if (used.has(current)) continue;
+        const starts = assigned.filter((j) => sessionOf(j) === current),
+          span = starts.length ? occupiedSessions(starts[0]) : [current];
+        span.forEach((s) => used.add(s));
+        const shown = starts.filter((j) =>
+          !serviceFilter || serviceOf(j, ROSTER_SERVICES) === serviceFilter
+        );
+        cells += `<div class="session-group ${
+          starts.length
+            ? "has-job service-" +
+              esc(
+                service(serviceOf(starts[0], ROSTER_SERVICES) || "")
+                  ?.division || "other",
+              )
+            : ""
+        }" data-span="${span.length}" style="grid-column:${
+          SESSIONS.indexOf(current) + 2
+        } / span ${span.length};--span:${span.length}">${
+          shown.map(jobCard).join("")
+        }${
+          starts.length && !shown.length
+            ? '<p class="filtered-job">Job in another service</p>'
+            : ""
+        }${
+          span.map((s) => sessionCell(date, state, jobs, t, s)).join("")
+        }</div>`;
+      }
+      const usedCount = SESSIONS.filter((s) =>
+        teamJobs(jobs, date, t.team_id, s).length > 0
+      ).length;
+      return `<article class="team-session-row" data-schedule-team="${
         esc(t.team_id)
       }"><div class="schedule-team-label"><h3>${
         esc(t.name)
@@ -540,62 +630,29 @@ function dayGrid(date: string, state: Roster, jobs: Booking[]) {
             (p.active ? "" : " (off)")
           ).join(", "),
         )
-      }</p><button data-team-day-block="${
+      }</p><p>${usedCount} of 3 sessions used</p><button data-team-day-block="${
         esc(t.team_id)
-      }" data-day="${date}">Block day</button></div>${
-        SESSIONS.map((session) => {
-          const booked = teamJobs(jobs, date, t.team_id, session),
-            blocked = teamBlocked(state, date, t.team_id, session),
-            global = state.blocks.some((b) =>
-              b.date === date && b.session === session && b.team_id === null &&
-              b.blocked
-            ),
-            capacity = state.teams.find((s) =>
-              s.id === t.team_id
-            )?.max_jobs_per_session ?? 1,
-            shown = booked.filter((b) =>
-              !serviceFilter || serviceOf(b, ROSTER_SERVICES) === serviceFilter
-            );
-          return `<div class="team-session-cell ${
-            blocked
-              ? "session-blocked"
-              : booked.length >= capacity
-              ? "session-full"
-              : "session-open"
-          }" data-session="${session}"><h4 class="mobile-session">${session}<small>${
-            SESSION_HOURS[session]
-          }</small></h4>${shown.map(jobCard).join("")}${
-            booked.length > shown.length
-              ? `<p>${
-                booked.length - shown.length
-              } job(s) in another service</p>`
-              : ""
-          }${
-            !booked.length
-              ? `<p class="session-status">${blocked ? "Blocked" : "Open"}</p>`
-              : ""
-          }<small class="slot-meta">${booked.length} of ${capacity} booked${
-            blocked && booked.length ? " · Blocked" : ""
-          }</small><div class="session-actions"><button class="text-action" data-cell-block="${
-            esc(global ? "all" : t.team_id)
-          }" data-day="${date}" data-session="${session}" data-blocked="${blocked}">${
-            blocked ? (global ? "Unblock for all teams" : "Unblock") : "Block"
-          }</button><button class="text-action" data-cell-note="${
-            esc(t.team_id)
-          }" data-day="${date}" data-session="${session}">Note</button>${
-            !blocked && booked.length < capacity
-              ? `<button class="text-action" data-pick-job="${
-                esc(t.team_id)
-              }" data-day="${date}" data-session="${session}">Assign job</button>`
-              : ""
-          }</div></div>`;
-        }).join("")
-      }</article>`
-    ).join("") ||
+      }" data-day="${date}">Block day</button></div>${cells}</article>`;
+    }).join("") ||
     `<p class="empty">No teams set for this day. <a href="${
       esc(adminHref("/admin/team-up?date=" + date))
     }">Set up teams</a></p>`
   }</div></section>`;
+}
+function serviceLengthControls(state: Roster) {
+  return `<details class="service-length-settings panel"><summary>Service lengths</summary><p class="muted">Default: one session. Changes update pending future jobs and are refused if they would overlap or no longer fit.</p><div class="service-length-grid">${
+    ROSTER_SERVICES.map((s) =>
+      `<form data-length-service="${esc(s.id)}"><label class="field">${
+        esc(s.name)
+      }<select name="length">${
+        [1, 2, 3].map((n) =>
+          `<option value="${n}" ${
+            serviceLength(state, s.id) === n ? "selected" : ""
+          }>${n} session${n === 1 ? "" : "s"}</option>`
+        ).join("")
+      }</select></label><button type="submit">Save length</button></form>`
+    ).join("")
+  }</div></details>`;
 }
 export async function renderSchedule() {
   try {
@@ -613,7 +670,8 @@ export async function renderSchedule() {
         dates.includes(b.visit_date) &&
         (!serviceFilter || serviceOf(b, ROSTER_SERVICES) === serviceFilter)
       ),
-      needs = visible.filter((b) => !sessionOf(b)),
+      needs = visible.filter((b) => !sessionOf(b) && !oldEvening(b)),
+      legacy = visible.filter(oldEvening),
       noTeam = visible.filter((b) => sessionOf(b) && !b.team_id);
     const queue = (label: string, items: Booking[], cls: string) =>
       `<section class="schedule-queue ${cls}"><h2>${label} · ${items.length}</h2>${
@@ -622,7 +680,11 @@ export async function renderSchedule() {
             `<div><span>${esc(bookingServiceName(b))} · ${
               esc(b.customer_name)
             } · ${esc(b.visit_date)}${
-              sessionOf(b) ? " · " + sessionOf(b) : ""
+              oldEvening(b)
+                ? " · Evening (old)"
+                : sessionOf(b)
+                ? " · " + sessionOf(b)
+                : ""
             }</span><button class="text-action" data-assign-job="${
               esc(b.id)
             }">${
@@ -643,6 +705,8 @@ export async function renderSchedule() {
       }</select></label></div><div class="schedule-queues">${
         queue("Needs a time", needs, "needs-time")
       }${queue("No team", noTeam, "no-team")}</div>${
+        legacy.length ? queue("Evening (old)", legacy, "legacy-evening") : ""
+      }${serviceLengthControls(state)}${
         dates.map((date) => dayGrid(date, state, jobs)).join("")
       }<div class="service-legend">${
         [...new Set(ROSTER_SERVICES.map((s) => s.division))].map((d) =>
@@ -652,6 +716,47 @@ export async function renderSchedule() {
         ).join("")
       }</div>`;
     bindDate(renderSchedule);
+    root().querySelectorAll<HTMLFormElement>("[data-length-service]").forEach(
+      (form) =>
+        form.onsubmit = (e) => {
+          e.preventDefault();
+          void run(form, async () => {
+            await saveServiceLength(
+              form.dataset.lengthService!,
+              Number(new FormData(form).get("length")),
+            );
+            await renderSchedule();
+          });
+        },
+    );
+    root().querySelectorAll<HTMLButtonElement>("[data-edit-lunch]").forEach(
+      (button) =>
+        button.onclick = () => {
+          const daily = state.daily.find((d) =>
+            d.date === button.dataset.day &&
+            d.team_id === button.dataset.editLunch
+          )!;
+          const el = panel(
+              "Move crew lunch",
+              `<form><label class="field">Lunch start<input type="time" name="start" min="12:00" max="12:30" step="60" required value="${
+                (daily.lunch_start || "12:00").slice(0, 5)
+              }"/></label><p class="muted">30 minutes, entirely within 12:00–1:00. Lunch remains inside Midday.</p><button class="primary">Save lunch</button></form>`,
+            ),
+            form = el.querySelector("form")!;
+          form.onsubmit = (e) => {
+            e.preventDefault();
+            void run(form, async () => {
+              await saveLunch(
+                button.dataset.day!,
+                button.dataset.editLunch!,
+                String(new FormData(form).get("start")),
+              );
+              el.close();
+              await renderSchedule();
+            });
+          };
+        },
+    );
     root().querySelectorAll<HTMLButtonElement>("[data-schedule-view]").forEach(
       (b) =>
         b.onclick = () => {
@@ -846,13 +951,24 @@ async function assignmentPanel(
               s === (preferredSession || sessionOf(job)) ? "selected" : ""
             }>${s}</option>`
           ).join("")
-        }</select></label><label class="field">Team<select name="team"></select></label><p class="muted">Only qualified teams with an active Lead and capacity are offered. The crew lead follows the selected team's daily Lead.</p><button class="primary">Save assignment</button></form>`,
+        }</select></label><p class="assignment-length muted"></p><label class="field">Team<select name="team"></select></label><p class="muted">Only qualified teams with an active Lead and capacity are offered. The crew lead follows the selected team's daily Lead.</p><button class="primary">Save assignment</button></form>`,
       ),
       f = el.querySelector("form")!,
       team = f.elements.namedItem("team") as HTMLSelectElement,
       session = f.elements.namedItem("session") as HTMLSelectElement,
       svc = f.elements.namedItem("service") as HTMLSelectElement;
     const refresh = () => {
+      const length = serviceLength(state, svc.value);
+      for (const option of [...session.options]) {
+        if (option.value) {
+          option.disabled =
+            SESSIONS.indexOf(option.value as Session) + length > 3;
+        }
+      }
+      if (session.selectedOptions[0]?.disabled) session.value = "";
+      const description = f.querySelector(".assignment-length")!;
+      description.textContent =
+        `${length} session(s), consecutive. Lunch stays in Midday.`;
       const previous = team.value || preferredTeam || job.team_id;
       team.innerHTML = '<option value="">No team</option>' +
         state.daily.filter((t) =>
@@ -903,7 +1019,7 @@ export function attachTeamAssignment(job: Booking) {
   section.innerHTML = `<h3>Team + session</h3><p id="booking-team-summary">${
     job.team_id ? "Team assigned" : "No team"
   } · ${
-    sessionOf(job) || "Needs a time"
+    sessionLabel(job)
   }</p><button type="button">Assign team + session</button><p class="muted">Save booking changes before assigning. Changing the visit date clears the team assignment. Assigned jobs use the daily team's Lead.</p>`;
   document.getElementById("booking-form")!.after(section);
   section.querySelector("button")!.onclick = () => void assignmentPanel(job);

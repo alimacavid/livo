@@ -5,8 +5,12 @@ import {
   datePlus,
   eligibleTeam,
   mappedSession,
+  occupiedSessions,
+  oldEvening,
   type Person,
   type Roster,
+  serviceLength,
+  serviceOf,
   type Session,
   type SessionBlock,
   sessionOf,
@@ -31,7 +35,14 @@ async function rows(table: string, order: string) {
 export async function loadRoster(): Promise<Roster> {
   if (demo) {
     const saved = sessionStorage.getItem(KEY);
-    if (saved) return JSON.parse(saved);
+    if (saved) {
+      const state = JSON.parse(saved) as Roster;
+      state.service_lengths ||= {};
+      state.blocks = state.blocks.filter((b) =>
+        ["Morning", "Midday", "Afternoon"].includes(b.session)
+      );
+      return state;
+    }
     const data = await load();
     const people: Person[] = data.staff.map((s) => ({
       ...s,
@@ -63,19 +74,28 @@ export async function loadRoster(): Promise<Roster> {
           internal_note: rule.internal_note || "",
         });}
     }
-    const state = { people, teams: [], daily: [], members: [], blocks };
+    const state = {
+      people,
+      teams: [],
+      daily: [],
+      members: [],
+      blocks,
+      service_lengths: {},
+    };
     saveDemo(state);
     return state;
   }
   if (!(await guard())) throw new Error("Admin session required.");
-  const [people, skills, teams, daily, members, blocks] = await Promise.all([
-    rows("people", "id"),
-    rows("person_skills", "person_id,service_id"),
-    rows("teams", "id"),
-    rows("daily_teams", "date,team_id"),
-    rows("daily_team_members", "date,person_id"),
-    rows("session_blocks", "date,scope,session"),
-  ]);
+  const [people, skills, teams, daily, members, blocks, services] =
+    await Promise.all([
+      rows("people", "id"),
+      rows("person_skills", "person_id,service_id"),
+      rows("teams", "id"),
+      rows("daily_teams", "date,team_id"),
+      rows("daily_team_members", "date,person_id"),
+      rows("session_blocks", "date,scope,session"),
+      rows("admin_services", "id"),
+    ]);
   // Private bucket; short-lived URLs are minted only with the admin JWT.
   const photos = people.filter((p) => p.photo_path);
   let urls: any[] = [];
@@ -101,6 +121,9 @@ export async function loadRoster(): Promise<Roster> {
     daily,
     members,
     blocks,
+    service_lengths: Object.fromEntries(
+      services.map((s) => [s.id, s.session_length]),
+    ),
   };
 }
 function saveDemo(state: Roster) {
@@ -116,7 +139,7 @@ function validateDemo(state: Roster, jobs: Booking[]) {
   for (
     const job of jobs.filter((b) =>
       b.kind === "booking" && !["cancelled", "completed"].includes(b.status) &&
-      b.team_id && b.visit_date >= localParts().date
+      b.team_id && !oldEvening(b) && b.visit_date >= localParts().date
     )
   ) {
     const team = state.daily.find((t) =>
@@ -127,7 +150,14 @@ function validateDemo(state: Roster, jobs: Booking[]) {
     const unblocked = { ...state, blocks: [] };
     if (
       !team || !job.session ||
-      !eligibleTeam(unblocked, team, job.session, service || null, jobs, job.id)
+      !eligibleTeam(
+        unblocked,
+        team,
+        sessionOf(job)!,
+        service || null,
+        jobs,
+        job.id,
+      )
     ) {
       throw new Error(
         "Reassign booked jobs before changing this team, Lead or skill.",
@@ -209,18 +239,15 @@ export async function saveDailyTeam(
   id: string | null,
   name: string,
   vehicle: string,
-  capacity: number,
 ) {
-  if (
-    !name.trim() || !Number.isInteger(capacity) || capacity < 1 || capacity > 10
-  ) throw new Error("Enter a team name and capacity from 1 to 10.");
+  if (!name.trim()) throw new Error("Enter a team name.");
   if (!demo) {
     return rpc("admin_save_daily_team", {
       p_date: date,
       p_team: id,
       p_name: name.trim(),
       p_vehicle: vehicle.trim(),
-      p_capacity: capacity,
+      p_capacity: 1,
     });
   }
   const state = await loadRoster(), team_id = id || crypto.randomUUID();
@@ -228,7 +255,7 @@ export async function saveDailyTeam(
     id: team_id,
     name: name.trim(),
     vehicle,
-    max_jobs_per_session: capacity,
+    max_sessions_per_day: 3,
   }];
   const previous = state.daily.find((t) =>
     t.date === date && t.team_id === team_id
@@ -241,6 +268,7 @@ export async function saveDailyTeam(
       name: name.trim(),
       vehicle,
       lead_id: previous?.lead_id || null,
+      lunch_start: previous?.lunch_start || "12:00",
     },
   ];
   validateDemo(state, (await load()).bookings);
@@ -429,7 +457,54 @@ export async function assignJob(
     team_id: team,
     session,
     admin_service_id: service,
+    session_length: serviceLength(state, service),
     ...(sessionOf(job) !== session ? { scheduled_start_at: null } : {}),
     ...(daily?.lead_id ? { crew_lead_id: daily.lead_id } : {}),
   });
+}
+
+export async function saveServiceLength(service: string, length: number) {
+  if (!Number.isInteger(length) || length < 1 || length > 3) {
+    throw new Error("Choose 1, 2 or 3 sessions.");
+  }
+  if (!demo) {
+    return rpc("admin_set_service_length", {
+      p_service: service,
+      p_length: length,
+    });
+  }
+  const state = await loadRoster(), data = await load();
+  state.service_lengths = { ...state.service_lengths, [service]: length };
+  const today = localParts().date;
+  const jobs = data.bookings.map((b) =>
+    b.kind === "booking" && !["cancelled", "completed"].includes(b.status) &&
+      b.visit_date >= today && serviceOf(b, ROSTER_SERVICES) === service
+      ? { ...b, session_length: length }
+      : b
+  );
+  validateDemo(state, jobs);
+  saveDemo(state);
+  for (const b of jobs) {
+    if (
+      b.session_length !==
+        data.bookings.find((old) => old.id === b.id)?.session_length
+    ) await updateBooking(b.id, { session_length: b.session_length });
+  }
+}
+export async function saveLunch(date: string, team: string, start: string) {
+  if (!/^12:(?:[0-2][0-9]|30)$/.test(start)) {
+    throw new Error("Lunch must fit within 12:00–1:00 (start 12:00–12:30).");
+  }
+  if (!demo) {
+    return rpc("admin_set_team_lunch", {
+      p_date: date,
+      p_team: team,
+      p_start: start,
+    });
+  }
+  const state = await loadRoster();
+  const daily = state.daily.find((d) => d.date === date && d.team_id === team);
+  if (!daily) throw new Error("Team not found for this date.");
+  daily.lunch_start = start;
+  saveDemo(state);
 }

@@ -1,5 +1,5 @@
 import type { Booking } from "./model.ts";
-export const SESSIONS = ["Morning", "Midday", "Afternoon", "Evening"] as const;
+export const SESSIONS = ["Morning", "Midday", "Afternoon"] as const;
 export type Session = typeof SESSIONS[number];
 export type Service = {
   id: string;
@@ -22,7 +22,7 @@ export type Team = {
   id: string;
   name: string;
   vehicle: string;
-  max_jobs_per_session: number;
+  max_sessions_per_day?: number;
 };
 export type DailyTeam = {
   date: string;
@@ -30,6 +30,7 @@ export type DailyTeam = {
   name: string;
   vehicle: string;
   lead_id: string | null;
+  lunch_start?: string;
 };
 export type Member = { date: string; person_id: string; team_id: string };
 export type SessionBlock = {
@@ -46,6 +47,7 @@ export type Roster = {
   daily: DailyTeam[];
   members: Member[];
   blocks: SessionBlock[];
+  service_lengths?: Record<string, number>;
 };
 export function mappedSession(window: string): Session | null {
   if (SESSIONS.includes(window as Session)) return window as Session;
@@ -56,10 +58,36 @@ export function mappedSession(window: string): Session | null {
   } as Record<string, Session>)[window] || null;
 }
 export function sessionOf(job: Booking): Session | null {
-  // An explicitly cleared session stays cleared; old fixtures may lack the column.
-  return job.session === undefined
+  const session = job.session === undefined
     ? mappedSession(job.visit_time)
     : job.session;
+  return SESSIONS.includes(session as Session) ? session as Session : null;
+}
+export function oldEvening(job: Booking) {
+  return job.session === "Evening" ||
+    (!sessionOf(job) && job.visit_time === "Evening");
+}
+export function sessionLabel(job: Booking) {
+  return oldEvening(job) ? "Evening (old)" : sessionOf(job) || "Needs a time";
+}
+export function occupiedSessions(job: Booking): Session[] {
+  const start = sessionOf(job),
+    index = SESSIONS.indexOf(start as Session),
+    length = job.session_length ?? 1;
+  return index < 0 || index + length > SESSIONS.length
+    ? []
+    : SESSIONS.slice(index, index + length);
+}
+export function serviceLength(state: Roster, service: string | null) {
+  return service ? state.service_lengths?.[service] ?? 1 : 1;
+}
+export function lunchLabel(start = "12:00") {
+  const [hour, minute] = start.slice(0, 5).split(":").map(Number),
+    from = hour * 60 + minute,
+    to = from + 30;
+  const fmt = (n: number) =>
+    `${Math.floor(n / 60)}:${String(n % 60).padStart(2, "0")}`;
+  return `${fmt(from)}–${fmt(to)}`;
 }
 export function serviceOf(job: Booking, catalog: Service[]): string | null {
   if (
@@ -112,7 +140,8 @@ export function teamJobs(
 ) {
   return jobs.filter((b) =>
     b.id !== except && b.kind === "booking" && b.status !== "cancelled" &&
-    b.visit_date === date && b.team_id === team && sessionOf(b) === session
+    b.visit_date === date && b.team_id === team &&
+    occupiedSessions(b).includes(session)
   );
 }
 export function eligibleTeam(
@@ -126,11 +155,15 @@ export function eligibleTeam(
   const lead = membersOf(state, team).find((p) =>
     p.id === team.lead_id && p.active && p.role === "Lead"
   );
-  const capacity =
-    state.teams.find((t) => t.id === team.team_id)?.max_jobs_per_session ?? 1;
-  return !!service && !!lead && teamSkills(state, team).includes(service) &&
-    !teamBlocked(state, team.date, team.team_id, session) &&
-    teamJobs(jobs, team.date, team.team_id, session, except).length < capacity;
+  const start = SESSIONS.indexOf(session),
+    length = serviceLength(state, service),
+    span = SESSIONS.slice(start, start + length);
+  return !!service && !!lead && start >= 0 && span.length === length &&
+    teamSkills(state, team).includes(service) &&
+    span.every((s) =>
+      !teamBlocked(state, team.date, team.team_id, s) &&
+      teamJobs(jobs, team.date, team.team_id, s, except).length === 0
+    );
 }
 export function daysWorked(state: Roster, person: string, today: string) {
   return new Set(

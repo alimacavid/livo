@@ -9,12 +9,9 @@ export const ROSTER_SERVICES: Service[] = DIVISIONS.flatMap((d) =>
     slug: s.slug,
   }))
 );
-export const SESSION_HOURS = Object.fromEntries(
-  SESSIONS.map((session) => [
-    session,
-    session === "Evening"
-      ? "5:00 – 8:00 pm"
-      : DIVISIONS.flatMap((d) => d.times).find((t) => t.id === session)?.sub ||
-        "Hours to confirm",
-  ]),
-) as Record<typeof SESSIONS[number], string>;
+// Admin operating sessions. Public catalogue hours are intentionally untouched.
+export const SESSION_HOURS = {
+  Morning: "8:00–10:30 am",
+  Midday: "11:00 am–2:00 pm",
+  Afternoon: "2:30–5:00 pm",
+} as Record<typeof SESSIONS[number], string>;

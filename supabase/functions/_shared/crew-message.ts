@@ -7,6 +7,7 @@ export type CrewJob = {
   visit_date: string;
   visit_time: string;
   session?: string | null;
+  session_length?: number;
   address: string | null;
   access_notes: string | null;
   items: unknown;
@@ -17,7 +18,16 @@ export type CrewJob = {
 const clean = (s: unknown) =>
   typeof s === "string" ? s.replace(/\s+/g, " ").trim() : "";
 export function crewWindow(job: CrewJob) {
+  if (
+    job.session === "Evening" || (!job.session && job.visit_time === "Evening")
+  ) return "Evening (old)";
   if (job.session === null) return "Time to confirm";
+  const current = ["Morning", "Midday", "Afternoon"],
+    start = current.indexOf(job.session || job.visit_time),
+    length = job.session_length ?? 1;
+  if (start >= 0 && start + length <= 3) {
+    return current.slice(start, start + length).join(" + ");
+  }
   return clean(job.session) || clean(job.visit_time);
 }
 export function service(job: CrewJob) {
@@ -110,13 +120,17 @@ export function nightlyMessage(date: string, jobs: CrewJob[]) {
     "Midday",
     "Late Turnover",
     "Afternoon",
-    "Evening",
+    "Evening (old)",
     "Agree a visit time",
   ];
   return `LIVO jobs for ${dayDate(date)}:\n` +
     [...jobs].sort((a, b) =>
-      (order.includes(crewWindow(a)) ? order.indexOf(crewWindow(a)) : 99) -
-        (order.includes(crewWindow(b)) ? order.indexOf(crewWindow(b)) : 99) ||
+      (order.includes(crewWindow(a).split(" + ")[0])
+          ? order.indexOf(crewWindow(a).split(" + ")[0])
+          : 99) -
+        (order.includes(crewWindow(b).split(" + ")[0])
+          ? order.indexOf(crewWindow(b).split(" + ")[0])
+          : 99) ||
       a.id.localeCompare(b.id)
     ).map((j) => `${crewWindow(j)} · ${service(j)} · ${area(j.address)}`)
       .join("\n");
