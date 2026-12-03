@@ -1,0 +1,435 @@
+import { db, demo, guard, load, updateBooking } from "./data";
+import { ROSTER_SERVICES } from "./roster-catalog";
+import {
+  type DailyTeam,
+  datePlus,
+  eligibleTeam,
+  mappedSession,
+  type Person,
+  type Roster,
+  type Session,
+  type SessionBlock,
+  sessionOf,
+} from "./roster-model";
+import { type Booking, localParts } from "./model";
+const KEY = "livo-admin-roster-v2";
+async function rows(table: string, order: string) {
+  const result: any[] = [];
+  for (let start = 0;; start += 500) {
+    let query = db.from(table).select("*");
+    for (const column of order.split(",")) query = query.order(column);
+    const { data, error } = await query.range(start, start + 499);
+    if (error) {
+      throw new Error(
+        `Could not load ${table}. Review the new admin migrations. ${error.message}`,
+      );
+    }
+    result.push(...data);
+    if (data.length < 500) return result;
+  }
+}
+export async function loadRoster(): Promise<Roster> {
+  if (demo) {
+    const saved = sessionStorage.getItem(KEY);
+    if (saved) return JSON.parse(saved);
+    const data = await load();
+    const people: Person[] = data.staff.map((s) => ({
+      ...s,
+      role: ["manager", "supervisor"].includes(s.role) ? "Lead" : "Crew",
+      photo_path: null,
+      skills: [],
+    }));
+    const legacy = JSON.parse(
+      sessionStorage.getItem("livo-demo-schedule") || "null",
+    );
+    const blocks: SessionBlock[] = [];
+    for (const rule of legacy?.rules || []) {
+      const session = mappedSession(rule.time_window);
+      if (!session || (!rule.blocked && !rule.internal_note)) continue;
+      const existing = blocks.find((b) =>
+        b.date === rule.date && b.session === session
+      );
+      if (existing) {
+        existing.blocked ||= rule.blocked;
+        if (rule.internal_note) {
+          existing.internal_note += "\n" + rule.internal_note;
+        }
+      } else {blocks.push({
+          date: rule.date,
+          scope: "all",
+          team_id: null,
+          session,
+          blocked: rule.blocked,
+          internal_note: rule.internal_note || "",
+        });}
+    }
+    const state = { people, teams: [], daily: [], members: [], blocks };
+    saveDemo(state);
+    return state;
+  }
+  if (!(await guard())) throw new Error("Admin session required.");
+  const [people, skills, teams, daily, members, blocks] = await Promise.all([
+    rows("people", "id"),
+    rows("person_skills", "person_id,service_id"),
+    rows("teams", "id"),
+    rows("daily_teams", "date,team_id"),
+    rows("daily_team_members", "date,person_id"),
+    rows("session_blocks", "date,scope,session"),
+  ]);
+  // Private bucket; short-lived URLs are minted only with the admin JWT.
+  const photos = people.filter((p) => p.photo_path);
+  let urls: any[] = [];
+  if (photos.length) {
+    const result = await db.storage.from("admin-people-photos")
+      .createSignedUrls(photos.map((p) => p.photo_path), 3600);
+    if (result.error) {
+      throw new Error(
+        "Could not load private person photos. " + result.error.message,
+      );
+    }
+    urls = result.data || [];
+  }
+  return {
+    people: people.map((p) => ({
+      ...p,
+      skills: skills.filter((s) => s.person_id === p.id).map((s) =>
+        s.service_id
+      ),
+      photo_url: urls.find((u) => u.path === p.photo_path)?.signedUrl,
+    })),
+    teams,
+    daily,
+    members,
+    blocks,
+  };
+}
+function saveDemo(state: Roster) {
+  sessionStorage.setItem(KEY, JSON.stringify(state));
+}
+async function rpc(name: string, args: Record<string, unknown>) {
+  if (!(await guard())) throw new Error("Admin session required.");
+  const { data, error } = await db.rpc(name, args);
+  if (error) throw new Error(error.message);
+  return data;
+}
+function validateDemo(state: Roster, jobs: Booking[]) {
+  for (
+    const job of jobs.filter((b) =>
+      b.kind === "booking" && !["cancelled", "completed"].includes(b.status) &&
+      b.team_id && b.visit_date >= localParts().date
+    )
+  ) {
+    const team = state.daily.find((t) =>
+      t.date === job.visit_date && t.team_id === job.team_id
+    );
+    const service = job.admin_service_id;
+    // Existing blocks may coexist with jobs; changing roster still needs skills/lead.
+    const unblocked = { ...state, blocks: [] };
+    if (
+      !team || !job.session ||
+      !eligibleTeam(unblocked, team, job.session, service || null, jobs, job.id)
+    ) {
+      throw new Error(
+        "Reassign booked jobs before changing this team, Lead or skill.",
+      );
+    }
+  }
+}
+export async function savePerson(person: Person, photo?: File) {
+  if (
+    photo &&
+    (!["image/jpeg", "image/png", "image/webp"].includes(photo.type) ||
+      photo.size > 5242880)
+  ) throw new Error("Choose a JPG, PNG or WebP photo up to 5 MB.");
+  if (person.skills.some((id) => !ROSTER_SERVICES.some((s) => s.id === id))) {
+    throw new Error("Choose valid service skills.");
+  }
+  if (demo) {
+    const state = await loadRoster();
+    const updated = { ...person };
+    if (photo) {
+      updated.photo_url = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = reject;
+        reader.readAsDataURL(photo);
+      });
+    }
+    state.people = [...state.people.filter((p) => p.id !== person.id), updated];
+    validateDemo(state, (await load()).bookings);
+    saveDemo(state);
+    const data = await load();
+    const staff = data.staff.find((s) => s.id === person.id);
+    const legacy = {
+      id: person.id,
+      name: person.name,
+      phone: person.phone,
+      role: person.role === "Lead" ? "supervisor" : "crew",
+      active: person.active,
+    };
+    if (staff) Object.assign(staff, legacy);
+    else data.staff.push(legacy);
+    sessionStorage.setItem("livo-admin-demo", JSON.stringify(data));
+    return;
+  }
+  const args = {
+    p_id: person.id,
+    p_name: person.name,
+    p_phone: person.phone,
+    p_role: person.role,
+    p_active: person.active,
+    p_skills: person.skills,
+    p_photo_path: person.photo_path,
+  };
+  await rpc("admin_save_person", args);
+  if (photo) {
+    const ext = photo.type === "image/jpeg"
+      ? "jpg"
+      : photo.type === "image/png"
+      ? "png"
+      : "webp";
+    const path = `${person.id}/${crypto.randomUUID()}.${ext}`;
+    const uploaded = await db.storage.from("admin-people-photos").upload(
+      path,
+      photo,
+      { contentType: photo.type, upsert: false },
+    );
+    if (uploaded.error) {
+      throw new Error(
+        "Person saved; photo upload failed. Retry to upload the photo. " +
+          uploaded.error.message,
+      );
+    }
+    await rpc("admin_save_person", { ...args, p_photo_path: path });
+    person.photo_path = path;
+  }
+}
+export async function saveDailyTeam(
+  date: string,
+  id: string | null,
+  name: string,
+  vehicle: string,
+  capacity: number,
+) {
+  if (
+    !name.trim() || !Number.isInteger(capacity) || capacity < 1 || capacity > 10
+  ) throw new Error("Enter a team name and capacity from 1 to 10.");
+  if (!demo) {
+    return rpc("admin_save_daily_team", {
+      p_date: date,
+      p_team: id,
+      p_name: name.trim(),
+      p_vehicle: vehicle.trim(),
+      p_capacity: capacity,
+    });
+  }
+  const state = await loadRoster(), team_id = id || crypto.randomUUID();
+  state.teams = [...state.teams.filter((t) => t.id !== team_id), {
+    id: team_id,
+    name: name.trim(),
+    vehicle,
+    max_jobs_per_session: capacity,
+  }];
+  const previous = state.daily.find((t) =>
+    t.date === date && t.team_id === team_id
+  );
+  state.daily = [
+    ...state.daily.filter((t) => t.date !== date || t.team_id !== team_id),
+    {
+      date,
+      team_id,
+      name: name.trim(),
+      vehicle,
+      lead_id: previous?.lead_id || null,
+    },
+  ];
+  validateDemo(state, (await load()).bookings);
+  saveDemo(state);
+  return team_id;
+}
+export async function movePerson(
+  date: string,
+  person: string,
+  team: string | null,
+) {
+  if (!demo) {
+    return rpc("admin_move_person", {
+      p_date: date,
+      p_person: person,
+      p_team: team,
+    });
+  }
+  const state = await loadRoster(),
+    p = state.people.find((p) => p.id === person);
+  if (team && !p?.active) {
+    throw new Error("Only active people can join a team.");
+  }
+  for (const d of state.daily) {
+    if (d.date === date && d.lead_id === person && d.team_id !== team) {
+      d.lead_id = null;
+    }
+  }
+  state.members = state.members.filter((m) =>
+    m.date !== date || m.person_id !== person
+  );
+  if (team) {
+    state.members.push({ date, team_id: team, person_id: person });
+    const d = state.daily.find((d) => d.date === date && d.team_id === team)!;
+    if (!d.lead_id && p?.role === "Lead") d.lead_id = person;
+  }
+  validateDemo(state, (await load()).bookings);
+  saveDemo(state);
+}
+export async function setLead(date: string, team: string, lead: string | null) {
+  if (!demo) {
+    return rpc("admin_set_team_lead", {
+      p_date: date,
+      p_team: team,
+      p_lead: lead,
+    });
+  }
+  const state = await loadRoster();
+  if (
+    lead &&
+    !state.people.some((p) =>
+      p.id === lead && p.active && p.role === "Lead" &&
+      state.members.some((m) =>
+        m.date === date && m.person_id === lead && m.team_id === team
+      )
+    )
+  ) throw new Error("Choose an active Lead in this team.");
+  state.daily.find((d) => d.date === date && d.team_id === team)!.lead_id =
+    lead;
+  const data = await load();
+  validateDemo(state, data.bookings);
+  saveDemo(state);
+  if (lead) {
+    for (
+      const job of data.bookings.filter((b) =>
+        b.visit_date === date && b.team_id === team
+      )
+    ) await updateBooking(job.id, { crew_lead_id: lead });
+  }
+}
+export async function removeDailyTeam(date: string, team: string) {
+  if (!demo) {
+    return rpc("admin_remove_daily_team", { p_date: date, p_team: team });
+  }
+  if (
+    (await load()).bookings.some((b) =>
+      b.visit_date === date && b.team_id === team
+    )
+  ) throw new Error("Unassign this day's jobs before removing the team.");
+  const state = await loadRoster();
+  state.daily = state.daily.filter((d) =>
+    d.date !== date || d.team_id !== team
+  );
+  state.members = state.members.filter((m) =>
+    m.date !== date || m.team_id !== team
+  );
+  state.blocks = state.blocks.filter((b) =>
+    b.date !== date || b.team_id !== team
+  );
+  saveDemo(state);
+}
+export async function copyYesterday(date: string) {
+  if (!demo) return rpc("admin_copy_yesterday", { p_date: date });
+  const state = await loadRoster(), yesterday = datePlus(date, -1);
+  if (state.daily.some((d) => d.date === date)) {
+    throw new Error("Copy teams onto an empty day.");
+  }
+  const previous = state.daily.filter((d) => d.date === yesterday);
+  if (!previous.length) throw new Error("Yesterday has no teams to copy.");
+  state.members.push(
+    ...state.members.filter((m) =>
+      m.date === yesterday &&
+      state.people.some((p) => p.id === m.person_id && p.active)
+    ).map((m) => ({ ...m, date })),
+  );
+  state.daily.push(
+    ...previous.map((d) => ({
+      ...d,
+      date,
+      lead_id:
+        state.people.some((p) =>
+            p.id === d.lead_id && p.active && p.role === "Lead"
+          )
+          ? d.lead_id
+          : null,
+    })),
+  );
+  saveDemo(state);
+}
+export async function setBlocks(
+  date: string,
+  team: string | null,
+  sessions: Session[],
+  blocked: boolean,
+  note?: string,
+) {
+  if (!demo) {
+    return rpc("admin_set_session_blocks", {
+      p_date: date,
+      p_team: team,
+      p_sessions: sessions,
+      p_blocked: blocked,
+      p_note: note ?? null,
+    });
+  }
+  const state = await loadRoster(), scope = team || "all";
+  for (const session of sessions) {
+    const prev = state.blocks.find((b) =>
+      b.date === date && b.scope === scope && b.session === session
+    );
+    state.blocks = [
+      ...state.blocks.filter((b) =>
+        b.date !== date || b.scope !== scope || b.session !== session
+      ),
+      {
+        date,
+        scope,
+        team_id: team,
+        session,
+        blocked,
+        internal_note: note ?? prev?.internal_note ?? "",
+      },
+    ];
+  }
+  saveDemo(state);
+}
+export async function assignJob(
+  job: Booking,
+  team: string | null,
+  session: Session | null,
+  service: string | null,
+) {
+  if (!demo) {
+    return rpc("admin_assign_job", {
+      p_booking: job.id,
+      p_team: team,
+      p_session: session,
+      p_service: service,
+    });
+  }
+  const state = await loadRoster(),
+    data = await load(),
+    daily = state.daily.find((d) =>
+      d.date === job.visit_date && d.team_id === team
+    );
+  if (
+    team &&
+    (!daily || !session ||
+      !eligibleTeam(state, daily, session, service, data.bookings, job.id))
+  ) {
+    throw new Error(
+      "Choose a qualified team with an open session and active Lead.",
+    );
+  }
+  await updateBooking(job.id, {
+    team_id: team,
+    session,
+    admin_service_id: service,
+    ...(sessionOf(job) !== session ? { scheduled_start_at: null } : {}),
+    ...(daily?.lead_id ? { crew_lead_id: daily.lead_id } : {}),
+  });
+}

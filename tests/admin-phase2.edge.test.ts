@@ -125,6 +125,18 @@ Deno.test("crew message reveals first name and last initial only, and exact acce
   assert(!digest.includes("123 Test St"));
   assert(!digest.includes("Use side door"));
 });
+Deno.test("crew previews and nightly digests use the assigned session, retaining legacy fallback", () => {
+  const reassigned = { ...job, session: "Evening" };
+  assert(crewMessage(reassigned).includes(", Evening."));
+  assert(!crewMessage(reassigned).includes(", Morning."));
+  assert(
+    nightlyMessage(job.visit_date, [reassigned]).includes(
+      "Evening · House cleaning",
+    ),
+  );
+  assert(crewMessage({ ...job, session: null }).includes("Time to confirm"));
+  assert(crewMessage(job).includes(", Morning."));
+});
 Deno.test("Vancouver 7pm and next-day arithmetic follow timezone rules and year rollover", () => {
   assert(vancouverParts(new Date("2026-12-04T03:00:00Z")).hour === 19);
   assert(vancouverParts(new Date("2026-07-04T02:00:00Z")).hour === 19);

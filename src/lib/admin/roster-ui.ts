@@ -1,0 +1,910 @@
+import { adminHref, load } from "./data";
+import {
+  assignJob,
+  copyYesterday,
+  loadRoster,
+  movePerson,
+  removeDailyTeam,
+  saveDailyTeam,
+  savePerson,
+  setBlocks,
+  setLead,
+} from "./roster-data";
+import { ROSTER_SERVICES, SESSION_HOURS } from "./roster-catalog";
+import {
+  type DailyTeam,
+  datePlus,
+  daysWorked,
+  eligibleTeam,
+  membersOf,
+  monday,
+  type Person,
+  type Roster,
+  serviceOf,
+  type Session,
+  sessionOf,
+  SESSIONS,
+  teamBlocked,
+  teamJobs,
+  teamSkills,
+} from "./roster-model";
+import {
+  type Booking,
+  bookingServiceName,
+  city,
+  localParts,
+  phone,
+} from "./model";
+const root = () => document.getElementById("content")!;
+const feedback = () => document.getElementById("feedback")!;
+const esc = (s: unknown) =>
+  String(s ?? "").replace(
+    /[&<>"']/g,
+    (c) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
+        c
+      ]!,
+  );
+const nice = (d: string) =>
+  new Date(d + "T12:00:00Z").toLocaleDateString("en-CA", {
+    timeZone: "UTC",
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+  });
+const service = (id: string) => ROSTER_SERVICES.find((s) => s.id === id);
+const skill = (id: string) =>
+  `<span class="skill service-${esc(service(id)?.division || "other")}">${
+    esc(service(id)?.name || id)
+  }</span>`;
+function avatar(person: Person, small = false) {
+  return `<span class="person-avatar ${small ? "small-avatar" : ""}">${
+    person.photo_url
+      ? `<img src="${esc(person.photo_url)}" width="48" height="48" alt="${
+        esc(person.name)
+      }"/>`
+      : `<span aria-hidden="true">${
+        esc(
+          person.name.trim().split(/\s+/).map((n) => n[0]).slice(0, 2).join(""),
+        )
+      }</span>`
+  }</span>`;
+}
+function panel(title: string, body: string) {
+  const el = document.createElement("dialog");
+  el.className = "phase2-dialog roster-dialog";
+  el.innerHTML = `<div class="section-head"><h2>${
+    esc(title)
+  }</h2><button type="button" data-close>Close</button></div>${body}<p class="dialog-status" role="status"></p>`;
+  document.body.append(el);
+  el.querySelector("[data-close]")!.addEventListener("click", () => el.close());
+  el.addEventListener("close", () => el.remove());
+  el.showModal();
+  return el;
+}
+async function run(
+  control: HTMLElement,
+  action: () => Promise<unknown>,
+  message = "Saved.",
+) {
+  const buttons = [
+    ...control.querySelectorAll<HTMLButtonElement>("button"),
+    ...(control instanceof HTMLButtonElement ? [control] : []),
+  ];
+  buttons.forEach((b) => b.disabled = true);
+  const status = control.closest("dialog")?.querySelector(".dialog-status") ||
+    feedback();
+  status.textContent = "Saving…";
+  feedback().className = "";
+  try {
+    await action();
+    status.textContent = message;
+  } catch (e) {
+    status.textContent = (e as Error).message;
+    if (status === feedback()) feedback().className = "error";
+  } finally {
+    buttons.forEach((b) => b.disabled = false);
+  }
+}
+function fail(e: unknown) {
+  feedback().className = "error";
+  feedback().textContent = (e as Error).message;
+}
+let peopleFilter = "all",
+  chosenDate = new URLSearchParams(location.search).get("date") ||
+    localParts().date;
+if (!/^\d{4}-\d{2}-\d{2}$/.test(chosenDate)) chosenDate = localParts().date;
+let scheduleView = "day", serviceFilter = "";
+const mobile = matchMedia("(max-width:760px)");
+mobile.addEventListener("change", () => {
+  if (document.body.dataset.page === "schedule") void renderSchedule();
+});
+function dateControls() {
+  return `<div class="roster-date"><button type="button" data-date-shift="-1" aria-label="Previous ${
+    scheduleView === "week" && !mobile.matches &&
+      document.body.dataset.page === "schedule"
+      ? "week"
+      : "day"
+  }">‹</button><label class="sr-only" for="roster-date">Roster date</label><input id="roster-date" type="date" value="${chosenDate}"/><button type="button" data-date-shift="1" aria-label="Next ${
+    scheduleView === "week" && !mobile.matches &&
+      document.body.dataset.page === "schedule"
+      ? "week"
+      : "day"
+  }">›</button><button type="button" data-date-today>Today</button></div>`;
+}
+function bindDate(refresh: () => Promise<void>) {
+  root().querySelectorAll<HTMLButtonElement>("[data-date-shift]").forEach((b) =>
+    b.onclick = () => {
+      chosenDate = datePlus(
+        chosenDate,
+        Number(b.dataset.dateShift) *
+          (scheduleView === "week" && !mobile.matches &&
+              document.body.dataset.page === "schedule"
+            ? 7
+            : 1),
+      );
+      void refresh();
+    }
+  );
+  root().querySelector<HTMLInputElement>("#roster-date")!.onchange = (e) => {
+    const value = (e.target as HTMLInputElement).value;
+    if (value) {
+      chosenDate = value;
+      void refresh();
+    }
+  };
+  root().querySelector<HTMLButtonElement>("[data-date-today]")!.onclick =
+    () => {
+      chosenDate = localParts().date;
+      void refresh();
+    };
+}
+export async function renderPeople() {
+  try {
+    const state = await loadRoster(),
+      counts = {
+        all: state.people.length,
+        active: state.people.filter((p) => p.active).length,
+        off: state.people.filter((p) => !p.active).length,
+      };
+    const shown = state.people.filter((p) =>
+      peopleFilter === "all" ||
+      (peopleFilter === "active" ? p.active : !p.active)
+    );
+    root().innerHTML =
+      `<div class="roster-toolbar"><p>Your crew, their skills, and who is working</p><div class="segmented" aria-label="People filter">${
+        Object.entries(counts).map(([key, count]) =>
+          `<button data-people-filter="${key}" aria-pressed="${
+            key === peopleFilter
+          }">${
+            key === "all" ? "All" : key === "active" ? "Active" : "Off"
+          } ${count}</button>`
+        ).join("")
+      }</div><button class="new-booking" id="add-person">+ Add person</button></div><div class="people-grid">${
+        shown.map((p) =>
+          `<article class="person-card ${
+            p.active ? "" : "person-off"
+          }" data-person-card="${esc(p.id)}"><div class="person-card-head">${
+            avatar(p)
+          }<div><h2>${esc(p.name)}</h2><p>${p.role} · <a href="tel:${
+            esc(p.phone)
+          }">${
+            esc(p.phone)
+          }</a></p></div><button class="person-switch" role="switch" aria-checked="${p.active}" aria-label="Active status for ${
+            esc(p.name)
+          }" data-toggle-person="${
+            esc(p.id)
+          }"><span class="switch-track" aria-hidden="true"></span>${
+            p.active ? "Active" : "Off"
+          }</button></div><h3 class="eyebrow">Skills</h3><div class="skill-list">${
+            p.skills.map(skill).join("") ||
+            '<span class="muted">No verified skills yet</span>'
+          }</div><footer><span>${
+            daysWorked(state, p.id, localParts().date)
+          } days worked</span><button class="text-action" data-edit-person="${
+            esc(p.id)
+          }">Edit<span class="sr-only"> ${
+            esc(p.name)
+          }</span></button></footer></article>`
+        ).join("") || '<p class="empty">No people in this filter.</p>'
+      }</div><p class="roster-help">A team can take a service when at least one active member has that skill.</p>`;
+    root().querySelectorAll<HTMLButtonElement>("[data-people-filter]").forEach(
+      (b) =>
+        b.onclick = () => {
+          peopleFilter = b.dataset.peopleFilter!;
+          void renderPeople();
+        },
+    );
+    document.getElementById("add-person")!.onclick = () => editPerson();
+    root().querySelectorAll<HTMLButtonElement>("[data-edit-person]").forEach(
+      (b) =>
+        b.onclick = () =>
+          editPerson(state.people.find((p) => p.id === b.dataset.editPerson)),
+    );
+    root().querySelectorAll<HTMLButtonElement>("[data-toggle-person]").forEach(
+      (b) =>
+        b.onclick = () => {
+          const p = state.people.find((p) => p.id === b.dataset.togglePerson)!;
+          void run(b, async () => {
+            await savePerson({ ...p, active: !p.active });
+            await renderPeople();
+          });
+        },
+    );
+  } catch (e) {
+    fail(e);
+  }
+}
+function editPerson(existing?: Person) {
+  const person: Person = existing
+    ? { ...existing, skills: [...existing.skills] }
+    : {
+      id: crypto.randomUUID(),
+      name: "",
+      phone: "",
+      role: "Crew",
+      active: true,
+      photo_path: null,
+      skills: [],
+    };
+  const el = panel(
+    existing ? "Edit person" : "Add person",
+    `<form id="person-form"><label class="field">Photo<input type="file" name="photo" accept="image/jpeg,image/png,image/webp"/></label><p class="muted">Private photo · JPG, PNG or WebP, up to 5 MB.</p><label class="field">Name<input name="name" value="${
+      esc(person.name)
+    }" required maxlength="120"/></label><label class="field">Phone<input name="phone" type="tel" value="${
+      esc(person.phone)
+    }" required/></label><label class="field">Role<select name="role"><option ${
+      person.role === "Crew" ? "selected" : ""
+    }>Crew</option><option ${
+      person.role === "Lead" ? "selected" : ""
+    }>Lead</option></select></label><label class="check"><input type="checkbox" name="active" ${
+      person.active ? "checked" : ""
+    }/> Active</label><fieldset class="skill-checkboxes"><legend>LIVO service skills</legend>${
+      ROSTER_SERVICES.map((s) =>
+        `<label class="check"><input type="checkbox" name="skills" value="${
+          esc(s.id)
+        }" ${person.skills.includes(s.id) ? "checked" : ""}/> ${
+          esc(s.name)
+        }</label>`
+      ).join("")
+    }</fieldset><button class="primary">Save person</button></form>`,
+  );
+  const form = el.querySelector("form")!;
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    void run(form, async () => {
+      const f = new FormData(form),
+        name = String(f.get("name")).trim(),
+        normalized = phone(String(f.get("phone")));
+      if (!name || !/^\+[1-9]\d{7,14}$/.test(normalized)) {
+        throw new Error("Enter a name and valid phone number.");
+      }
+      Object.assign(person, {
+        name,
+        phone: normalized,
+        role: f.get("role"),
+        active: f.has("active"),
+        skills: f.getAll("skills").map(String),
+      });
+      const photo = (form.elements.namedItem("photo") as HTMLInputElement).files
+        ?.[0];
+      await savePerson(person, photo);
+      el.close();
+      await renderPeople();
+    });
+  };
+}
+function teamEditor(date: string, state: Roster, existing?: DailyTeam) {
+  const teamId = existing?.team_id || crypto.randomUUID();
+  const setting = state.teams.find((t) => t.id === existing?.team_id);
+  const el = panel(
+    existing ? "Edit team" : "Add team",
+    `<form><label class="field">Team name<input name="name" value="${
+      esc(existing?.name)
+    }" required maxlength="80"/></label><label class="field">Vehicle<input name="vehicle" value="${
+      esc(existing?.vehicle)
+    }" maxlength="120" placeholder="e.g. Minivan"/></label><label class="field">Max jobs per session<input name="capacity" type="number" min="1" max="10" step="1" value="${
+      setting?.max_jobs_per_session ?? 1
+    }" required/></label><p class="muted">Capacity is saved per team; the default is one job per session.</p><button class="primary">Save team</button></form>`,
+  );
+  const form = el.querySelector("form")!;
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    void run(form, async () => {
+      const f = new FormData(form);
+      await saveDailyTeam(
+        date,
+        teamId,
+        String(f.get("name")),
+        String(f.get("vehicle")),
+        Number(f.get("capacity")),
+      );
+      el.close();
+      await renderTeamUp();
+    });
+  };
+}
+function movePanel(person: Person, state: Roster) {
+  const el = panel(
+    `Move ${person.name}`,
+    `<form><label class="field">Move to<select name="team"><option value="">Not in a team</option>${
+      state.daily.filter((t) => t.date === chosenDate).map((t) =>
+        `<option value="${esc(t.team_id)}">${esc(t.name)} · ${
+          esc(t.vehicle)
+        }</option>`
+      ).join("")
+    }</select></label><button class="primary">Move person</button></form>`,
+  );
+  const form = el.querySelector("form")!;
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    void run(form, async () => {
+      await movePerson(
+        chosenDate,
+        person.id,
+        String(new FormData(form).get("team")) || null,
+      );
+      el.close();
+      await renderTeamUp();
+    });
+  };
+}
+export async function renderTeamUp() {
+  try {
+    const [state, data] = await Promise.all([loadRoster(), load()]),
+      teams = state.daily.filter((t) => t.date === chosenDate);
+    const available = state.people.filter((p) =>
+      p.active &&
+      !state.members.some((m) => m.date === chosenDate && m.person_id === p.id)
+    );
+    const tile = (p: Person) =>
+      `<div class="member-tile"><button type="button" draggable="true" data-move-person="${
+        esc(p.id)
+      }" aria-label="Move ${esc(p.name)}">${avatar(p, true)}<span>${
+        esc(p.name)
+      }</span>${p.role === "Lead" ? '<span class="lead-tag">Lead</span>' : ""}${
+        !p.active ? '<span class="muted">Off</span>' : ""
+      }</button>${
+        state.members.some((m) => m.date === chosenDate && m.person_id === p.id)
+          ? `<button class="remove-member" data-remove-person="${
+            esc(p.id)
+          }" aria-label="Remove ${esc(p.name)} from team">×</button>`
+          : ""
+      }</div>`;
+    root().innerHTML =
+      `<div class="roster-toolbar"><p>Drag people into teams for the day, or tap to move.</p>${dateControls()}<button id="copy-teams" ${
+        teams.length ? 'disabled title="Choose an empty day to copy teams"' : ""
+      }>Copy yesterday's teams</button><button class="new-booking" id="add-team">+ Add team</button></div><div class="team-up-board"><section class="not-in-team" data-drop-team=""><div class="section-head"><h2>Not in a team</h2><span>${available.length} available</span></div>${
+        available.map(tile).join("") ||
+        '<p class="muted">Everyone active is in a team.</p>'
+      }<p class="off-today">Off: ${
+        state.people.filter((p) => !p.active).map((p) => esc(p.name)).join(
+          ", ",
+        ) || "None"
+      }</p></section>${
+        teams.map((t, i) => {
+          const members = membersOf(state, t), skills = teamSkills(state, t);
+          return `<section class="daily-team team-tone-${
+            i % 2
+          }" data-team-card="${esc(t.team_id)}" data-drop-team="${
+            esc(t.team_id)
+          }"><header><h2>${esc(t.name)}</h2><span>${
+            esc(t.vehicle || "No vehicle")
+          }</span></header><div class="daily-team-body">${
+            members.map(tile).join("")
+          }<div class="drop-person">Drop a person here · tap a person to move</div><label class="field">Lead for ${
+            esc(t.name)
+          }<select data-lead-team="${
+            esc(t.team_id)
+          }"><option value="">Choose lead</option>${
+            members.filter((p) => p.active && p.role === "Lead").map((p) =>
+              `<option value="${esc(p.id)}" ${
+                p.id === t.lead_id ? "selected" : ""
+              }>${esc(p.name)}</option>`
+            ).join("")
+          }</select></label><h3 class="eyebrow">Can do today</h3><div class="skill-list">${
+            skills.map(skill).join("") ||
+            '<span class="muted">Add people with verified skills</span>'
+          }</div><div class="team-meta"><span>${
+            data.bookings.filter((b) =>
+              b.kind === "booking" && b.status !== "cancelled" &&
+              b.visit_date === chosenDate && b.team_id === t.team_id
+            ).length
+          } jobs booked today</span><span>Max per session: ${
+            state.teams.find((s) => s.id === t.team_id)?.max_jobs_per_session ??
+              1
+          }</span></div><div class="actions"><button data-edit-team="${
+            esc(t.team_id)
+          }">Edit team</button><button class="danger" data-remove-team="${
+            esc(t.team_id)
+          }">Remove team</button></div></div></section>`;
+        }).join("")
+      }</div><p class="roster-help">Teams are saved per date. Copy yesterday onto an empty day; jobs and session blocks are not copied.</p>`;
+    bindDate(renderTeamUp);
+    document.getElementById("add-team")!.onclick = () =>
+      teamEditor(chosenDate, state);
+    document.getElementById("copy-teams")!.onclick = (e) =>
+      void run(e.currentTarget as HTMLElement, async () => {
+        await copyYesterday(chosenDate);
+        await renderTeamUp();
+      });
+    root().querySelectorAll<HTMLButtonElement>("[data-edit-team]").forEach(
+      (b) =>
+        b.onclick = () =>
+          teamEditor(
+            chosenDate,
+            state,
+            teams.find((t) => t.team_id === b.dataset.editTeam),
+          ),
+    );
+    root().querySelectorAll<HTMLButtonElement>("[data-remove-team]").forEach(
+      (b) =>
+        b.onclick = () => {
+          const t = teams.find((t) => t.team_id === b.dataset.removeTeam)!;
+          const el = panel(
+            `Remove ${t.name}?`,
+            '<p>People return to Not in a team. Unassign jobs first.</p><form><button class="danger">Remove team</button></form>',
+          );
+          const f = el.querySelector("form")!;
+          f.onsubmit = (e) => {
+            e.preventDefault();
+            void run(f, async () => {
+              await removeDailyTeam(chosenDate, t.team_id);
+              el.close();
+              await renderTeamUp();
+            });
+          };
+        },
+    );
+    root().querySelectorAll<HTMLButtonElement>("[data-move-person]").forEach(
+      (b) => {
+        b.onclick = () =>
+          movePanel(
+            state.people.find((p) => p.id === b.dataset.movePerson)!,
+            state,
+          );
+        b.ondragstart = (e) => {
+          e.dataTransfer?.setData("text/plain", b.dataset.movePerson!);
+          if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
+        };
+      },
+    );
+    root().querySelectorAll<HTMLButtonElement>("[data-remove-person]").forEach(
+      (b) =>
+        b.onclick = () =>
+          void run(b, async () => {
+            await movePerson(chosenDate, b.dataset.removePerson!, null);
+            await renderTeamUp();
+          }),
+    );
+    root().querySelectorAll<HTMLSelectElement>("[data-lead-team]").forEach(
+      (s) =>
+        s.onchange = () =>
+          void run(s.parentElement!, async () => {
+            await setLead(chosenDate, s.dataset.leadTeam!, s.value || null);
+            await renderTeamUp();
+          }),
+    );
+    root().querySelectorAll<HTMLElement>("[data-drop-team]").forEach((zone) => {
+      zone.ondragover = (e) => {
+        e.preventDefault();
+        zone.classList.add("drag-over");
+      };
+      zone.ondragleave = () => zone.classList.remove("drag-over");
+      zone.ondrop = (e) => {
+        e.preventDefault();
+        zone.classList.remove("drag-over");
+        const id = e.dataTransfer?.getData("text/plain");
+        if (id && state.people.some((p) => p.id === id)) {
+          void run(zone, async () => {
+            await movePerson(chosenDate, id, zone.dataset.dropTeam || null);
+            await renderTeamUp();
+          });
+        }
+      };
+    });
+  } catch (e) {
+    fail(e);
+  }
+}
+function jobCard(job: Booking) {
+  const id = serviceOf(job, ROSTER_SERVICES), svc = service(id || "");
+  return `<button class="schedule-job service-${
+    esc(svc?.division || "other")
+  }" data-assign-job="${esc(job.id)}"><strong>${
+    esc(svc?.name || bookingServiceName(job))
+  }</strong><span>${esc(job.customer_name)}</span><small>${
+    esc(city(job.address) || "Area not provided")
+  }</small></button>`;
+}
+function dayGrid(date: string, state: Roster, jobs: Booking[]) {
+  const teams = state.daily.filter((t) => t.date === date);
+  return `<section class="roster-day" data-schedule-day="${date}"><div class="section-head"><h2>${
+    nice(date)
+  } · ${teams.length} teams working</h2><button data-global-block="${date}">Block for all teams</button></div><div class="team-schedule-grid"><div class="team-session-head"><span>Team</span>${
+    SESSIONS.map((s) =>
+      `<div><strong>${s}</strong><small>${SESSION_HOURS[s]}</small></div>`
+    ).join("")
+  }</div>${
+    teams.map((t) =>
+      `<article class="team-session-row" data-schedule-team="${
+        esc(t.team_id)
+      }"><div class="schedule-team-label"><h3>${
+        esc(t.name)
+      }</h3><div class="member-photos">${
+        membersOf(state, t).map((p) => avatar(p, true)).join("")
+      }</div><p>${esc(t.vehicle || "No vehicle")} · ${
+        esc(
+          membersOf(state, t).map((p) =>
+            p.name + (p.id === t.lead_id ? " (lead)" : "") +
+            (p.active ? "" : " (off)")
+          ).join(", "),
+        )
+      }</p><button data-team-day-block="${
+        esc(t.team_id)
+      }" data-day="${date}">Block day</button></div>${
+        SESSIONS.map((session) => {
+          const booked = teamJobs(jobs, date, t.team_id, session),
+            blocked = teamBlocked(state, date, t.team_id, session),
+            global = state.blocks.some((b) =>
+              b.date === date && b.session === session && b.team_id === null &&
+              b.blocked
+            ),
+            capacity = state.teams.find((s) =>
+              s.id === t.team_id
+            )?.max_jobs_per_session ?? 1,
+            shown = booked.filter((b) =>
+              !serviceFilter || serviceOf(b, ROSTER_SERVICES) === serviceFilter
+            );
+          return `<div class="team-session-cell ${
+            blocked
+              ? "session-blocked"
+              : booked.length >= capacity
+              ? "session-full"
+              : "session-open"
+          }" data-session="${session}"><h4 class="mobile-session">${session}<small>${
+            SESSION_HOURS[session]
+          }</small></h4>${shown.map(jobCard).join("")}${
+            booked.length > shown.length
+              ? `<p>${
+                booked.length - shown.length
+              } job(s) in another service</p>`
+              : ""
+          }${
+            !booked.length
+              ? `<p class="session-status">${blocked ? "Blocked" : "Open"}</p>`
+              : ""
+          }<small class="slot-meta">${booked.length} of ${capacity} booked${
+            blocked && booked.length ? " · Blocked" : ""
+          }</small><div class="session-actions"><button class="text-action" data-cell-block="${
+            esc(global ? "all" : t.team_id)
+          }" data-day="${date}" data-session="${session}" data-blocked="${blocked}">${
+            blocked ? (global ? "Unblock for all teams" : "Unblock") : "Block"
+          }</button><button class="text-action" data-cell-note="${
+            esc(t.team_id)
+          }" data-day="${date}" data-session="${session}">Note</button>${
+            !blocked && booked.length < capacity
+              ? `<button class="text-action" data-pick-job="${
+                esc(t.team_id)
+              }" data-day="${date}" data-session="${session}">Assign job</button>`
+              : ""
+          }</div></div>`;
+        }).join("")
+      }</article>`
+    ).join("") ||
+    `<p class="empty">No teams set for this day. <a href="${
+      esc(adminHref("/admin/team-up?date=" + date))
+    }">Set up teams</a></p>`
+  }</div></section>`;
+}
+export async function renderSchedule() {
+  try {
+    const [state, data] = await Promise.all([loadRoster(), load()]);
+    const week = scheduleView === "week" && !mobile.matches,
+      first = week ? monday(chosenDate) : chosenDate,
+      dates = Array.from(
+        { length: week ? 7 : 1 },
+        (_, i) => datePlus(first, i),
+      );
+    const jobs = data.bookings.filter((b) =>
+        b.kind === "booking" && b.status !== "cancelled"
+      ),
+      visible = jobs.filter((b) =>
+        dates.includes(b.visit_date) &&
+        (!serviceFilter || serviceOf(b, ROSTER_SERVICES) === serviceFilter)
+      ),
+      needs = visible.filter((b) => !sessionOf(b)),
+      noTeam = visible.filter((b) => sessionOf(b) && !b.team_id);
+    const queue = (label: string, items: Booking[], cls: string) =>
+      `<section class="schedule-queue ${cls}"><h2>${label} · ${items.length}</h2>${
+        items.length
+          ? items.map((b) =>
+            `<div><span>${esc(bookingServiceName(b))} · ${
+              esc(b.customer_name)
+            } · ${esc(b.visit_date)}${
+              sessionOf(b) ? " · " + sessionOf(b) : ""
+            }</span><button class="text-action" data-assign-job="${
+              esc(b.id)
+            }">${
+              label === "Needs a time" ? "Pick session" : "Assign"
+            }</button></div>`
+          ).join("")
+          : "<p>All clear</p>"
+      }</section>`;
+    root().innerHTML =
+      `<div class="roster-toolbar schedule-controls"><div class="segmented" aria-label="Schedule view"><button data-schedule-view="day" aria-pressed="${!week}">Day</button><button data-schedule-view="week" aria-pressed="${week}" ${
+        mobile.matches ? 'disabled title="Phone shows one day at a time"' : ""
+      }>Week</button></div>${dateControls()}<label class="service-filter">Service<select id="roster-service-filter"><option value="">All services</option>${
+        ROSTER_SERVICES.map((s) =>
+          `<option value="${esc(s.id)}" ${
+            serviceFilter === s.id ? "selected" : ""
+          }>${esc(s.name)}</option>`
+        ).join("")
+      }</select></label></div><div class="schedule-queues">${
+        queue("Needs a time", needs, "needs-time")
+      }${queue("No team", noTeam, "no-team")}</div>${
+        dates.map((date) => dayGrid(date, state, jobs)).join("")
+      }<div class="service-legend">${
+        [...new Set(ROSTER_SERVICES.map((s) => s.division))].map((d) =>
+          `<span class="skill service-${esc(d)}">${
+            esc(ROSTER_SERVICES.find((s) => s.division === d)!.division_name)
+          }</span>`
+        ).join("")
+      }</div>`;
+    bindDate(renderSchedule);
+    root().querySelectorAll<HTMLButtonElement>("[data-schedule-view]").forEach(
+      (b) =>
+        b.onclick = () => {
+          scheduleView = b.dataset.scheduleView!;
+          void renderSchedule();
+        },
+    );
+    document.getElementById("roster-service-filter")!.onchange = (e) => {
+      serviceFilter = (e.target as HTMLSelectElement).value;
+      void renderSchedule();
+    };
+    root().querySelectorAll<HTMLButtonElement>("[data-assign-job]").forEach(
+      (b) =>
+        b.onclick = () =>
+          assignmentPanel(
+            data.bookings.find((j) => j.id === b.dataset.assignJob)!,
+          ),
+    );
+    root().querySelectorAll<HTMLButtonElement>("[data-cell-block]").forEach(
+      (b) =>
+        b.onclick = () =>
+          void run(b, async () => {
+            await setBlocks(
+              b.dataset.day!,
+              b.dataset.cellBlock === "all" ? null : b.dataset.cellBlock!,
+              [b.dataset.session as Session],
+              b.dataset.blocked !== "true",
+            );
+            await renderSchedule();
+          }),
+    );
+    root().querySelectorAll<HTMLButtonElement>("[data-team-day-block]").forEach(
+      (b) =>
+        b.onclick = () =>
+          void run(b, async () => {
+            await setBlocks(b.dataset.day!, b.dataset.teamDayBlock!, [
+              ...SESSIONS,
+            ], true);
+            await renderSchedule();
+          }),
+    );
+    root().querySelectorAll<HTMLButtonElement>("[data-global-block]").forEach(
+      (b) => b.onclick = () => blockPanel(b.dataset.globalBlock!, state),
+    );
+    root().querySelectorAll<HTMLButtonElement>("[data-cell-note]").forEach(
+      (b) =>
+        b.onclick = () =>
+          notePanel(
+            b.dataset.day!,
+            b.dataset.cellNote!,
+            b.dataset.session as Session,
+            state,
+          ),
+    );
+    root().querySelectorAll<HTMLButtonElement>("[data-pick-job]").forEach((b) =>
+      b.onclick = () => {
+        const candidates = jobs.filter((j) => j.visit_date === b.dataset.day),
+          el = panel(
+            "Choose job",
+            `<form><label class="field">Job<select name="job" required><option value="">Choose a booking</option>${
+              candidates.filter((j) => {
+                const t = state.daily.find((t) =>
+                  t.date === j.visit_date && t.team_id === b.dataset.pickJob
+                )!;
+                return eligibleTeam(
+                  state,
+                  t,
+                  b.dataset.session as Session,
+                  serviceOf(j, ROSTER_SERVICES),
+                  jobs,
+                  j.id,
+                );
+              }).map((j) =>
+                `<option value="${esc(j.id)}">${esc(bookingServiceName(j))} · ${
+                  esc(j.customer_name)
+                }</option>`
+              ).join("")
+            }</select></label><button class="primary">Continue</button></form>`,
+          ),
+          f = el.querySelector("form")!;
+        f.onsubmit = (e) => {
+          e.preventDefault();
+          const job = candidates.find((j) =>
+            j.id === new FormData(f).get("job")
+          )!;
+          el.close();
+          void assignmentPanel(
+            job,
+            b.dataset.pickJob,
+            b.dataset.session as Session,
+          );
+        };
+      }
+    );
+  } catch (e) {
+    fail(e);
+  }
+}
+function blockPanel(date: string, state: Roster) {
+  const el = panel(
+      `All teams · ${nice(date)}`,
+      `<form><fieldset><legend>Sessions</legend>${
+        SESSIONS.map((s) =>
+          `<label class="check"><input name="sessions" type="checkbox" value="${s}" checked/>${s}</label>`
+        ).join("")
+      }</fieldset><label class="field">Action<select name="action"><option value="block">Block</option><option value="unblock">Unblock</option></select></label><p class="muted">Applies to every team, including teams added later. Existing jobs remain on the schedule.</p><button class="primary">Save blocks</button></form>`,
+    ),
+    f = el.querySelector("form")!;
+  f.onsubmit = (e) => {
+    e.preventDefault();
+    void run(f, async () => {
+      const d = new FormData(f), sessions = d.getAll("sessions") as Session[];
+      if (!sessions.length) throw new Error("Choose at least one session.");
+      await setBlocks(date, null, sessions, d.get("action") === "block");
+      el.close();
+      await renderSchedule();
+    });
+  };
+}
+function notePanel(
+  date: string,
+  team: string,
+  session: Session,
+  state: Roster,
+) {
+  const current = state.blocks.find((b) =>
+      b.date === date && b.team_id === team && b.session === session
+    ),
+    global = state.blocks.find((b) =>
+      b.date === date && b.team_id === null && b.session === session
+    );
+  const el = panel(
+      `${session} · internal note`,
+      `${
+        global?.internal_note
+          ? `<p>All teams: ${esc(global.internal_note)}</p>`
+          : ""
+      }<form><label class="field">Internal note<textarea name="note" maxlength="50000">${
+        esc(current?.internal_note)
+      }</textarea></label><button class="primary">Save note</button></form>`,
+    ),
+    f = el.querySelector("form")!;
+  f.onsubmit = (e) => {
+    e.preventDefault();
+    void run(f, async () => {
+      await setBlocks(
+        date,
+        team,
+        [session],
+        current?.blocked || false,
+        String(new FormData(f).get("note")),
+      );
+      el.close();
+      await renderSchedule();
+    });
+  };
+}
+async function assignmentPanel(
+  job: Booking,
+  preferredTeam?: string,
+  preferredSession?: Session,
+) {
+  try {
+    const [state, data] = await Promise.all([loadRoster(), load()]);
+    job = data.bookings.find((j) => j.id === job.id) || job;
+    const resolved = serviceOf(job, ROSTER_SERVICES);
+    const el = panel(
+        "Assign team + session",
+        `<p>${esc(bookingServiceName(job))} · ${esc(job.customer_name)} · ${
+          nice(job.visit_date)
+        }</p><p><a href="${
+          esc(
+            adminHref(
+              "/admin/bookings/detail?id=" + encodeURIComponent(job.id),
+            ),
+          )
+        }">Open booking</a></p><form><label class="field">Service<select name="service" ${
+          resolved ? "disabled" : ""
+        }><option value="">Review service</option>${
+          ROSTER_SERVICES.map((s) =>
+            `<option value="${esc(s.id)}" ${
+              resolved === s.id ? "selected" : ""
+            }>${esc(s.name)}</option>`
+          ).join("")
+        }</select></label>${
+          !resolved
+            ? '<p class="muted">This legacy booking needs a service review before a qualified team can be chosen.</p>'
+            : ""
+        }<label class="field">Session<select name="session"><option value="">Needs a time</option>${
+          SESSIONS.map((s) =>
+            `<option ${
+              s === (preferredSession || sessionOf(job)) ? "selected" : ""
+            }>${s}</option>`
+          ).join("")
+        }</select></label><label class="field">Team<select name="team"></select></label><p class="muted">Only qualified teams with an active Lead and capacity are offered. The crew lead follows the selected team's daily Lead.</p><button class="primary">Save assignment</button></form>`,
+      ),
+      f = el.querySelector("form")!,
+      team = f.elements.namedItem("team") as HTMLSelectElement,
+      session = f.elements.namedItem("session") as HTMLSelectElement,
+      svc = f.elements.namedItem("service") as HTMLSelectElement;
+    const refresh = () => {
+      const previous = team.value || preferredTeam || job.team_id;
+      team.innerHTML = '<option value="">No team</option>' +
+        state.daily.filter((t) =>
+          t.date === job.visit_date && session.value &&
+          eligibleTeam(
+            state,
+            t,
+            session.value as Session,
+            svc.value,
+            data.bookings,
+            job.id,
+          )
+        ).map((t) =>
+          `<option value="${esc(t.team_id)}" ${
+            t.team_id === previous ? "selected" : ""
+          }>${esc(t.name)} · ${esc(t.vehicle)}</option>`
+        ).join("");
+      team.disabled = !session.value;
+    };
+    session.onchange = refresh;
+    svc.onchange = refresh;
+    refresh();
+    f.onsubmit = (e) => {
+      e.preventDefault();
+      void run(f, async () => {
+        await assignJob(
+          job,
+          team.value || null,
+          session.value as Session || null,
+          svc.value || null,
+        );
+        el.close();
+        if (document.body.dataset.page === "schedule") await renderSchedule();
+        else {
+          // Reload the booking form and crew preview recipient after lead sync.
+          location.reload();
+        }
+      });
+    };
+  } catch (e) {
+    fail(e);
+  }
+}
+export function attachTeamAssignment(job: Booking) {
+  if (job.kind !== "booking" || job.status === "cancelled") return;
+  const section = document.createElement("section");
+  section.className = "crew-text-section";
+  section.innerHTML = `<h3>Team + session</h3><p id="booking-team-summary">${
+    job.team_id ? "Team assigned" : "No team"
+  } · ${
+    sessionOf(job) || "Needs a time"
+  }</p><button type="button">Assign team + session</button><p class="muted">Save booking changes before assigning. Changing the visit date clears the team assignment. Assigned jobs use the daily team's Lead.</p>`;
+  document.getElementById("booking-form")!.after(section);
+  section.querySelector("button")!.onclick = () => void assignmentPanel(job);
+}

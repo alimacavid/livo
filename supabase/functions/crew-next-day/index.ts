@@ -40,7 +40,7 @@ Deno.serve(async (req) => {
       all("staff", "id,phone", (q) => q.eq("active", true)),
       all(
         "bookings",
-        "id,kind,status,crew_lead_id,customer_name,visit_date,visit_time,address,access_notes,items,sub_service,division",
+        "id,kind,status,crew_lead_id,customer_name,visit_date,visit_time,session,address,access_notes,items,sub_service,division",
         (q) =>
           q.eq("kind", "booking").neq("status", "cancelled").eq(
             "visit_date",

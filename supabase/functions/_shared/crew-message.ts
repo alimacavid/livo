@@ -6,6 +6,7 @@ export type CrewJob = {
   customer_name: string;
   visit_date: string;
   visit_time: string;
+  session?: string | null;
   address: string | null;
   access_notes: string | null;
   items: unknown;
@@ -15,6 +16,10 @@ export type CrewJob = {
 };
 const clean = (s: unknown) =>
   typeof s === "string" ? s.replace(/\s+/g, " ").trim() : "";
+export function crewWindow(job: CrewJob) {
+  if (job.session === null) return "Time to confirm";
+  return clean(job.session) || clean(job.visit_time);
+}
 export function service(job: CrewJob) {
   const items = Array.isArray(job.items) ? job.items : [job.items];
   const item = items.find((i) =>
@@ -40,7 +45,7 @@ export function crewMessage(job: CrewJob) {
   const customer = names[0] +
     (names.length > 1 ? " " + names[names.length - 1][0] : "");
   return `LIVO job: ${service(job)}, ${dayDate(job.visit_date)}, ${
-    clean(job.visit_time)
+    crewWindow(job)
   }. ${
     clean(job.address) || "Address not provided"
   }. Customer: ${customer}. Access: ${
@@ -105,12 +110,14 @@ export function nightlyMessage(date: string, jobs: CrewJob[]) {
     "Midday",
     "Late Turnover",
     "Afternoon",
+    "Evening",
     "Agree a visit time",
   ];
   return `LIVO jobs for ${dayDate(date)}:\n` +
     [...jobs].sort((a, b) =>
-      order.indexOf(a.visit_time) - order.indexOf(b.visit_time) ||
+      (order.includes(crewWindow(a)) ? order.indexOf(crewWindow(a)) : 99) -
+        (order.includes(crewWindow(b)) ? order.indexOf(crewWindow(b)) : 99) ||
       a.id.localeCompare(b.id)
-    ).map((j) => `${clean(j.visit_time)} · ${service(j)} · ${area(j.address)}`)
+    ).map((j) => `${crewWindow(j)} · ${service(j)} · ${area(j.address)}`)
       .join("\n");
 }

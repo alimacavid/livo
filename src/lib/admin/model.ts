@@ -74,6 +74,9 @@ export type Booking = {
   description?: string | null;
   photos?: string[] | null;
   crew_lead_id?: string | null;
+  team_id?: string | null;
+  session?: 'Morning' | 'Midday' | 'Afternoon' | 'Evening' | null;
+  admin_service_id?: string | null;
   crew_notified_at?: string | null;
   admin_notes?: string | null;
   is_paid?: boolean | null;
@@ -206,10 +209,14 @@ const END_MINUTES: Record<string, number> = {
   Morning: 630,
   Midday: 810,
   Afternoon: 990,
+  Evening: 1200, // Admin-approved session, 5–8 pm; not a public catalogue window.
   "Early Turnover": 780,
   "Standard Turnover": 900,
   "Late Turnover": 960,
 };
+export function bookingWindow(b: Booking) {
+  return b.session === undefined ? b.visit_time : b.session || 'Needs a time';
+}
 export function lateMinutes(b: Booking, now = new Date()) {
   if (b.visit_date !== localParts(now).date) return 0;
   if (b.kind !== "booking" || !["pending", "confirmed"].includes(b.status))
@@ -217,20 +224,20 @@ export function lateMinutes(b: Booking, now = new Date()) {
   const start = bookingStartTime(b);
   if (start) return Math.max(0, Math.floor((+now - +start) / 60000));
   const p = localParts(now),
-    end = END_MINUTES[b.visit_time];
+    end = END_MINUTES[bookingWindow(b)];
   if (end === undefined) return 0;
   // Calendar-day arithmetic avoids the device timezone; actual agreed instants use UTC above.
   const days = (Date.parse(p.date) - Date.parse(b.visit_date)) / 86400000;
   return Math.max(0, Math.floor(days * 1440 + p.minutes - end));
 }
 export function timeKnown(b: Booking) {
-  return !!bookingStartTime(b) || END_MINUTES[b.visit_time] !== undefined;
+  return !!bookingStartTime(b) || END_MINUTES[bookingWindow(b)] !== undefined;
 }
 export function timeOrder(b: Booking) {
   const start = bookingStartTime(b);
   return start
     ? localParts(start).minutes
-    : (END_MINUTES[b.visit_time] ?? 1440);
+    : (END_MINUTES[bookingWindow(b)] ?? 1440);
 }
 export function city(address: string | null | undefined = "") {
   if (typeof address !== "string") return "";

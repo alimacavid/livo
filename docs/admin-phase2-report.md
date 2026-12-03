@@ -1,967 +1,526 @@
-# LIVO Admin Phase 2 review report
+# LIVO Admin Phase 2 — People, Daily team-up and Schedule
 
-Branch: `admin-phase2`, based on fetched `origin/main` at `ed62893`.
+Branch: `admin-phase2`. This rework starts from `93821f6`; the earlier branch history remains intact. **Admin side only in this step. No SQL applied, storage bucket created, real uploads/messages sent, functions/site deployed, or merge performed.** Changes are kept local because pushing this repository automatically starts a Netlify preview deployment.
 
-Implemented slot availability, responsive Schedule, Team management, booking crew text preview/send, and nightly next-day crew digests. No migrations applied, functions deployed, schedule activated, or real texts/emails sent. Production merge is pending backend integration checks: the updated booking page fails closed when the undeployed availability RPC is absent.
+## Sessions and source hours
 
-## Teams available and one-tap blocking update
+Exactly four sessions are available in admin:
 
-The Schedule page has one visible “Teams available” setting, initially **1**, that supplies the capacity for every named window and every date. Saving it updates one singleton `slot_settings` row; it does not rewrite `slot_rules`. A non-null capacity override for a specific date/window takes precedence, and Block always prevents booking regardless of capacity. Both the availability RPC and the booking trigger use this same precedence. Setting teams to 0 makes inherited windows unavailable; explicit overrides still take precedence.
+| Session | Hours | Source |
+|---|---|---|
+| Morning | 8:00–10:30 am | `src/data/services.ts`, DAY_TIMES |
+| Midday | 11:00 am–1:30 pm | `src/data/services.ts`, DAY_TIMES |
+| Afternoon | 2:00–4:30 pm | `src/data/services.ts`, DAY_TIMES |
+| Evening | 5:00–8:00 pm | Confirmed by Ali in this chat; services.ts has no Evening window |
 
-Each day has **Block morning**, **Block afternoon**, and **Block whole day** buttons on desktop and phone. A single click/tap saves immediately without a confirmation dialog. Morning targets the exact `Morning` window, Afternoon targets `Afternoon`, and whole day targets all seven catalogue windows (including turnover windows and Agree a visit time). Other windows can still be blocked/unblocked from their cell panel. All actions preserve existing jobs, overrides and internal notes. The authenticated invoker RPC `block_schedule_windows` inserts missing rules and updates only `blocked` on existing rules, atomically under RLS and the existing schedule transaction lock.
+The mapping follows the requested names, but **all three turnover ranges differ from their target session's hours**:
 
-The original Phase 2 migration is still unapplied and has been revised in place. `slot_windows` holds the read-only window catalogue; `slot_settings` now holds only the singleton team count. No live schema was changed and no additional migration was applied.
+| Existing booking window | Hours in services.ts | Admin session |
+|---|---|---|
+| Early Turnover | 10:00 am–1:00 pm | Morning |
+| Standard Turnover | 11:00 am–3:00 pm | Midday |
+| Late Turnover | 1:00–4:00 pm | Afternoon |
+| Agree a visit time | No hours; “We confirm a suitable time with your quote” | Null / Needs a time until admin chooses |
 
-## Public files changed
+Morning, Midday, Afternoon and Evening map to themselves. Unknown historical window names also remain unassigned rather than guessing. Original `visit_time` values are retained; session mapping groups the jobs for admin and does not rewrite customer arrival windows. The rounded ranges shown in the reference screenshot are not substituted for the services.ts hours. `services.ts` itself is unchanged.
 
-Customer-facing source files changed (exactly):
-- `src/pages/book.astro`: availability loading/retry; disabled full/blocked windows marked “Unavailable”; unavailable days disabled/grey; stale selections cleared; friendly race recovery back to the date picker; contrast fixes for date/time helper text and booking headings.
-- `src/lib/api.ts`: boolean-only availability RPC client, fail-closed errors, and local-only availability fixtures using the same global team count and date/window overrides for test mode.
+## People
 
-No files under `public/` changed. Shared site layout, service catalogue/prices, redirects, and public navigation are unchanged. Admin-only navigation/styles and modules are listed below.
+- `/admin/people` replaces the staff list. `/admin/team` remains a compatibility alias rendering People.
+- Cards show photo/initials, name, phone, Lead/Crew, Active/Off switch, verified service skills and days worked. Add/edit and All/Active/Off filters are implemented.
+- Skills are tick boxes for all 14 published LIVO sub-services, derived from services.ts. A team's services are the union of its active members' skills; one qualified member is enough for a service.
+- Days worked counts distinct dated memberships through today, excluding future roster dates. This is roster history, not attendance/time-clock verification.
+- Existing staff rows migrate with the same IDs: manager/supervisor → Lead; crew → Crew. Existing name, phone, active flag, timestamps and crew lead references are retained. Skills start empty for admin verification, not guessed. With no historical rosters, migrated people initially have zero roster days.
+- New profile writes mirror legacy `staff` so existing booking crew selection and crew texts continue to work.
+- Person photos use the private `admin-people-photos` bucket, 5 MB maximum, JPEG/PNG/WebP. Object policies require an admin JWT; uploads are under a person-ID prefix. Admin-only signed read URLs expire in one hour. No public bucket URLs or service-role keys are used in the browser.
 
-## Admin files changed
+## Daily team-up
 
-- `src/components/admin/Navigation.astro`: Schedule and Team links; removed their Soon labels on desktop and phone.
-- `src/lib/admin/app.ts`: Schedule/Team routing and crew controls on booking detail.
-- `src/lib/admin/data.ts`: staff and slot CRUD, protected crew Edge Function calls, local fixture writes.
-- `src/lib/admin/model.ts`: `crew_notified_at` field.
-- `src/lib/admin/phase2.ts`: responsive week/day schedule, arrows/swipe/Today, slot panel, job links, capacity stepper, block/unblock, one-tap morning/afternoon/day blocking, internal notes, one global Teams available setting; Team editor; crew preview/send.
-- `src/lib/admin/schedule-model.ts`: catalogue-derived window names, date arithmetic, capacity/status derivation.
-- `src/pages/admin/schedule.astro`, `src/pages/admin/team.astro`: new routes in the existing LIVO shell.
-- `src/styles/admin.css`: schedule colors, responsive cards/grid, side panels, crew preview, Team layout.
+- `/admin/team-up`: date picker and previous/next/Today, active Not in a team pool, Off list, coloured team headers, vehicle, members, daily Lead and Can do today service chips.
+- Drag people between teams or back to the pool. Every drag also has a tap/keyboard Move person dialog; individual remove buttons return people to the pool.
+- A person can belong to at most one team on a date. Lead must be an active Lead who is a member of that day's team.
+- Add/edit/remove teams. Names, vehicles, membership and Lead are saved per date. Team identities and their `max_jobs_per_session` setting persist, default 1 (configurable 1–10).
+- Copy yesterday is non-destructive: only an empty target date may be copied; active members and still-valid Leads are copied. Jobs and session blocks are not copied. Off people are omitted.
+- Removing a team with linked jobs is refused until the jobs are unassigned. A person/skill/Lead change that would invalidate pending/future booked work is refused with a reassign-first message.
 
-## Behavior and security
+## Schedule and booking compatibility
 
-- Capacity is shared by each exact named window across services, initially 1 via Teams available. Date/window overrides may be null (inherit Teams available); capacity 0 is unavailable. Quotes do not consume capacity. Every non-cancelled `kind=booking` row counts, including completed jobs.
-- Customer date selection disables a day when all windows for the selected service are unavailable. A whole-day admin block covers all seven catalogue windows. Existing jobs stay visible after blocking/lowering capacity; edits that do not add occupancy remain possible.
-- Public RPC returns only `date`, `window`, `available`. It intentionally uses a narrowly scoped definer aggregate to read private rows; raw tables have admin-only RLS, explicit privileges, fixed empty search paths, and no public write API. The RPC accepts at most 62 days per call.
-- Booking preflight rejects full/blocked/unknown windows; the database trigger checks again under a transaction advisory lock. It also protects admin inserts, reschedules and uncancels from capacity races. Rules/default writes use the same lock.
-- Both crew senders validate the bearer JWT using `auth.getUser()` and require `app_metadata.role=admin`. Nightly bulk sends additionally require the dedicated `CREW_SCHEDULER_USER_ID`. Browser clients receive no provider or service-role secrets.
-- Crew lead means the active staff member assigned via `crew_lead_id`; the existing staff roles remain manager/supervisor/crew. Unassigned, inactive, cancelled and quote jobs cannot receive an individual crew text. Nightly sends skip active staff with no assigned jobs.
-- Preview is server-built. Fingerprints cover message, recipient phone and lead ID; stale previews are rejected. A stable request ID prevents duplicate retries. Timestamp is written only after Twilio accepts the message (acceptance is not a delivery receipt).
-- Nightly digests list time window, service and area only. One claim per next-day/lead prevents duplicate nightly sends. Ambiguous provider responses remain claimed and need manual provider review; they are not retried automatically.
-- Cron runs hourly at minute 0 and checks the named Vancouver timezone before invoking. It obtains a fresh admin JWT using a dedicated account and Vault credentials; the Edge Function independently checks the local hour is 19. No hard-coded UTC offset or expiring access token.
+- Day and Week views. Week groups seven dated sections, each with that day's teams as rows and exactly four session columns. Phone always shows one day, with team/session cards stacked.
+- Rows show member photos, names, Lead and vehicle. Job cards use service colours and show service/customer/area. Service filtering never reduces the underlying occupancy count.
+- Needs a time and No team queues are shown above the grid. The assignment panel offers only teams with the required skill, an active daily Lead, free capacity and no applicable block. Ambiguous legacy services require an explicit service review in that panel.
+- New nullable booking columns: `team_id`, `session`; `admin_service_id` records a reviewed service identity for legacy jobs whose original JSON is ambiguous. Structured service identities are backfilled where known.
+- Atomic database checks repeat client eligibility and capacity under the existing schedule transaction lock. Cancelled jobs do not occupy a slot; completed jobs still count toward the used slot. Restoring a cancelled/completed job is rechecked.
+- Per-team/per-session Block/Unblock, Block day per team, and Block for all teams with session selection and Block/Unblock are implemented. Global blocks also cover teams added later. A local unblock cannot override a global block. Existing jobs stay visible when blocked; blocks prevent new assignments. Internal notes are preserved and editable per cell.
+- Existing legacy window blocks migrate to global session blocks using the same mapping. Colliding notes are retained. Dates with all seven old windows blocked also get Evening blocked. Unmapped Agree a visit time rules remain in the untouched legacy table because no session can be inferred; they do not invent a new session block.
+- `crew_lead_id` remains the staff/person ID. Team assignment synchronizes it with the dated team's Lead; changing a team's Lead updates linked bookings. Unassigned jobs keep their manually chosen legacy crew lead. Changing a visit date in booking detail clears the old dated team assignment. Changing a session clears an unchanged old agreed start time to avoid showing a stale exact time.
+- Booking detail has team/session assignment controls. Today uses the selected session for labels, sorting and lateness (Evening ends at 8 pm); agreed start times still take precedence where applicable. Crew previews and nightly crew digests use the selected session, with a legacy fallback for old rows; no customer confirmation code was changed.
+- The old single Teams available control and old window-column admin model are removed. Legacy capacity overrides remain retained in the old rules; they are not guessed onto newly created teams. Legacy window tables/RPC remain for public compatibility. **The new team/session blocks and skill-based capacity are not connected to the public booking UI/API in this step.**
 
-## Build and type checks
+## Sidebar and phone More menu
 
-Passed: `npm run build` (30 generated pages including 404), browser TypeScript check, all three Edge Function type checks, and `git diff --check`. Built JavaScript contains no Twilio or service-role secret variable names.
+The existing real LIVO logo, outline icons, active highlight, divider, Soon tags, Ali Javid / Owner and Log out are retained. Logo size is reduced slightly from 130×56 to 120×52. Schedule remains a live link without Soon. Team is replaced in the same position by People (person icon) and Team-up (group icon); both are in the phone More menu. The simpler sidebar in the design references was not adopted. Other sidebar items and the account area remain unchanged.
 
-## Browser and accessibility checks
+## Files changed in this rework
 
-Passed on the production bundle at 1280px and 390px: Schedule, slot panel, Team, staff editor, booking detail, crew preview, public date picker and time windows. All 16 scans report zero axe WCAG A/AA violations and no horizontal overflow. Tested default capacity 1, global team-count changes across every window, explicit override preservation, resetting an override to inherit, capacity stepping, note/block persistence, each one-tap morning/afternoon/whole-day block without a dialog, unblocking, week/day arrows, Today, staff add/edit/deactivate, and simulated preview/send timestamp. All 29 generated index routes return HTTP 200.
+- `src/components/admin/Navigation.astro`: People/Team-up links/icons, phone More links, slightly smaller existing logo.
+- `src/lib/admin/app.ts`: new admin renderers, booking team controls, session labels on Today, dated team cleared on reschedule.
+- `src/lib/admin/model.ts`: booking team/session/service fields and session-aware timing helpers.
+- `src/lib/admin/data.ts`: removed obsolete staff-list/global-window settings writers.
+- `src/lib/admin/phase2.ts`: retains existing crew preview/send controls; removed old Schedule/Team renderers.
+- `src/lib/admin/schedule-model.ts`: removed obsolete window-capacity model.
+- `src/lib/admin/roster-model.ts`: pure roster/session/service/eligibility/day-count rules.
+- `src/lib/admin/roster-catalog.ts`: service skills and source hours derived from services.ts; approved Evening hours.
+- `src/lib/admin/roster-data.ts`: admin-only roster RPCs, private photo storage, dated teams, blocks and assignment; isolated demo fixtures.
+- `src/lib/admin/roster-ui.ts`: People, team-up, Schedule, person/team/block/assignment editors and drag/tap controls.
+- `src/pages/admin/people.astro`, `src/pages/admin/team-up.astro`: new routes.
+- `src/pages/admin/team.astro`: compatibility alias to People.
+- `src/styles/admin.css`: new reference-based admin content layouts, service colours and responsive cards; preserved existing shell/sidebar styles except requested logo size and new More links.
+- `supabase/migrations/20261203053133_admin_people_skills_photos.sql`: people, skills, staff migration/mirroring, private photo bucket/policies.
+- `supabase/migrations/20261203053134_admin_daily_teams.sql`: teams, dated memberships/Leads, roster RPCs and locks.
+- `supabase/migrations/20261203053135_admin_team_sessions.sql`: booking columns/session backfill, migrated blocks, assignment/integrity checks, capacity and block RPCs.
+- `supabase/functions/_shared/crew-message.ts`, `supabase/functions/crew-next-day/index.ts`: admin crew notifications follow the selected session; not deployed.
+- `tests/admin-roster.test.ts`: pure session/skills/eligibility/timing/day-count tests.
+- `tests/admin-phase2.browser.cjs`: updated end-to-end admin tests for this model and sidebar preservation.
+- `tests/admin-phase2.edge.test.ts`: crew session/legacy fallback regression test added.
+- `docs/admin-phase2-report.md`: this report and complete new SQL.
 
-Separate mocked production-host booking test passes: missing RPC fails closed, Retry recovers, full windows cannot be selected, private extra fields never reach the UI, and a server-side full-slot race shows the exact friendly message and returns to date selection. All external requests were intercepted.
+No changes in this rework to `src/pages/book.astro`, `src/lib/api.ts`, `src/data/services.ts`, any files under `public/`, customer-auth, send-booking-confirmation, redirects or public layouts. Earlier migration files remain byte-for-byte unchanged; all database changes here are in the three new migration files.
 
-## Edge Function and regression checks
+## Checks
 
-Passed 7 mocked Edge Function tests: customer privacy/access message, area-only digest, Vancouver timezone/year rollover, missing/non-admin JWT denial, preview fingerprint mismatch, successful send/retry deduplication and timestamp, provider failure without timestamp, booking preflight/race rejection, dedicated scheduler authorization, 7pm gate and nightly deduplication. (Several cases share a test.)
+- Production build passes: 32 generated pages including 404. All 31 index routes return HTTP 200.
+- Browser/admin TypeScript check passes. Crew Edge Function type checks pass.
+- 21 Node tests pass (8 roster/session/timing tests plus 13 existing admin tests). Eight mocked Edge Function tests pass. No real provider calls occur.
+- 16 axe WCAG A/AA scans across 1280px and 390px report zero violations and no horizontal overflow: People, person editor, phone More, daily team-up, assignment panel, Schedule day/week, People with photos/skills, booking controls.
+- Browser flows cover photo preview, skills, Active/Off filters/toggles, drag and tap moves, team Lead, copy yesterday, one-job capacity, skill-restricted team choices, session selection, crew lead synchronization, individual/global/day blocks, preservation of jobs on blocked cells, notes, service filtering and refusing to deactivate a booked Lead.
+- Rendered desktop/phone team-up and Schedule inspected against supplied references. Existing sidebar/account area and requested icon links checked.
+- SQL and PL/pgSQL syntax parsed without executing SQL: 29 statements/2 PLpgSQL functions for people, 26/4 for daily teams, 43/9 for sessions. Public-file and earlier-migration diffs checked empty. `git diff --check` passes.
 
-Passed 13 existing admin unit tests covering booking controls, historical pricing, calendar tabs and admin booking creation.
+Not run: database application/runtime RLS and Storage tests, live concurrent booking transactions, real private uploads, real SMS delivery, deployed runtime/timezone integration, deployment or merge. These need an isolated Supabase environment when the SQL is authorized for application. The SQL below includes the admin policies, explicit grants/revocations, fixed search paths and transaction locks; it has not been represented as applied or live-verified.
 
-## SQL checks
+## Questions / decisions
 
-Parsed all 41 migration SQL statements and its 4 PL/pgSQL functions; parsed all 6 schedule SQL statements and its PL/pgSQL function using PostgreSQL's parser via pglast. No SQL executed. Live RLS, concurrent database writes, extension installation, Auth/Vault login and actual provider delivery remain untested because the requested migration/functions/schedule are intentionally unapplied/undeployed.
+Evening hours and days worked were clarified and implemented. No remaining question blocks this admin rework. The only unmapped legacy block type is Agree a visit time: it has no session, so its old rule is retained rather than assigned to an arbitrary session. If there are such rules in live data, admin should choose the intended session(s) during the later rollout review. Public team/session availability remains explicitly deferred to the next step.
 
-## Deployment prerequisites (not performed)
+## Full new migration SQL (not applied)
 
-1. Review and apply the migration in an isolated Supabase environment; verify anon/customer denial on raw tables, boolean-only RPC output, simultaneous last-slot requests, reschedule/uncancel checks and blocked-day behavior.
-2. Deploy reviewed `send-booking-confirmation`, `admin-crew-text`, `crew-next-day` with their shared files. The public booking endpoint stays public. For the new crew endpoints, use `verify_jwt=false` at the gateway with the mandatory explicit `getUser()` admin JWT checks in this code (supports current signing keys); do not remove those checks.
-3. Reuse existing `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM` Edge secrets. Create a dedicated password-auth scheduler account with admin app metadata, set `CREW_SCHEDULER_USER_ID`, and store scheduler credentials plus project URL/publishable key in Vault as named in the schedule script. No credentials are included here.
-4. Review/run the separate schedule script only after backend validation. It needs pg_cron, pg_net and http in the indicated schemas. Check cron history, net HTTP responses and `crew_sms_log` for failures.
-5. Complete real authenticated backend integration checks before merging to production. The branch does not auto-apply SQL or deploy Edge Functions.
+Apply order, when separately authorized: existing Phase 1/Phase 2 prerequisite migrations, then these three files in timestamp order. No earlier migration was rewritten in this rework.
 
-## Follow-up validation
-
-Reran the production build, browser TypeScript check, all 16 accessibility/overflow scans at 1280px and 390px, all 29 index-route loads, the mocked production-host booking test and the 13 existing admin tests. The browser coverage now confirms that one booking fills a default-capacity window; changing Teams available changes every inherited capacity while preserving explicit overrides and blocks; clearing an override restores inheritance; all three day buttons are one-tap; and blocking preserves capacities and notes. The updated migration parses without executing SQL. No Edge Function source changed in this follow-up.
-
-## Tests added
-
-`tests/admin-phase2.browser.cjs`, `tests/admin-phase2.public.browser.cjs`, `tests/admin-phase2.edge.test.ts`, `tests/deno-phase2.json`, `tests/support/crew-db.ts`. Browser scripts accept `LIVO_PLAYWRIGHT_MODULE`, `LIVO_AXE_PATH`, `ADMIN_BASE` / `PUBLIC_BASE`. Edge tests run with `deno test --allow-env --config tests/deno-phase2.json tests/admin-phase2.edge.test.ts`; no network permission is granted.
-
-## Complete SQL and Edge Function source
-
-The following blocks are the complete file contents, without omissions.
-
-### Migration SQL
-
-`supabase/migrations/20261203043716_admin_phase2_slots_crew.sql`
+### 20261203053133_admin_people_skills_photos.sql
 
 ```sql
--- REVIEW ONLY: do not apply until the matching Edge Functions are reviewed.
+-- REVIEW ONLY. New admin model; do not apply or deploy in this step.
 begin;
--- One global team count; dated window rules override it without being reset.
-create table public.slot_settings (
-  id boolean primary key default true check (id),
-  teams_available integer not null default 1 check (teams_available between 0 and 100)
+create table public.admin_services (
+ id text primary key, name text not null, division text not null,
+ division_name text not null, slug text not null, unique(division, slug)
 );
-insert into public.slot_settings (id) values (true);
-create table public.slot_windows (time_window text primary key);
-insert into public.slot_windows (time_window) values
- ('Morning'), ('Midday'), ('Afternoon'), ('Early Turnover'),
- ('Standard Turnover'), ('Late Turnover'), ('Agree a visit time');
-create table public.slot_rules (
-  date date not null,
-  time_window text not null references public.slot_windows(time_window),
-  capacity integer check (capacity between 0 and 100),
-  blocked boolean not null default false,
-  internal_note text not null default '' check (length(internal_note) <= 10000),
-  primary key (date, time_window)
+-- Snapshot of published services.ts service identities, without prices.
+insert into public.admin_services(id,name,division,division_name,slug) values
+ ('house-cleaning/regular-cleaning', 'Standard House Cleaning', 'house-cleaning', 'House Cleaning', 'regular-cleaning'),
+ ('move-cleaning/move-in-move-out-cleaning', 'Move-In / Move-Out Cleaning', 'move-cleaning', 'Move-In / Move-Out Cleaning', 'move-in-move-out-cleaning'),
+ ('airbnb-cleaning/turnover-cleaning', 'Airbnb Turnover Cleaning', 'airbnb-cleaning', 'Airbnb Turnover Cleaning', 'turnover-cleaning'),
+ ('detail-cleaning/appliance-detail-cleaning', 'Appliance & Detail Cleaning', 'detail-cleaning', 'Appliance & Detail Cleaning', 'appliance-detail-cleaning'),
+ ('construction-cleaning/post-construction-cleaning', 'Home Renovations & New Builds', 'construction-cleaning', 'Post-Construction Cleaning', 'post-construction-cleaning'),
+ ('construction-cleaning/commercial-construction-cleaning', 'Commercial Construction & Fit-Outs', 'construction-cleaning', 'Post-Construction Cleaning', 'commercial-construction-cleaning'),
+ ('junk-removal/single-item-pickup', 'One Item Pickup', 'junk-removal', 'Junk Removal', 'single-item-pickup'),
+ ('junk-removal/junk-removal-by-load', 'Home & Garage Clearouts', 'junk-removal', 'Junk Removal', 'junk-removal-by-load'),
+ ('junk-removal/renovation-debris', 'Renovation Waste', 'junk-removal', 'Junk Removal', 'renovation-debris'),
+ ('junk-removal/hot-tub-removal', 'Hot Tub Removal', 'junk-removal', 'Junk Removal', 'hot-tub-removal'),
+ ('junk-removal/office-clearouts', 'Office & Building Clearouts', 'junk-removal', 'Junk Removal', 'office-clearouts'),
+ ('commercial-cleaning/office-cleaning', 'Office Cleaning', 'commercial-cleaning', 'Office & Strata Cleaning', 'office-cleaning'),
+ ('commercial-cleaning/strata-cleaning', 'Strata Common-Area Cleaning', 'commercial-cleaning', 'Office & Strata Cleaning', 'strata-cleaning'),
+ ('restaurant-kitchen-cleaning/kitchen-cleaning', 'Restaurant & Kitchen Cleaning', 'restaurant-kitchen-cleaning', 'Restaurant & Kitchen Cleaning', 'kitchen-cleaning');
+create table public.people (
+ id uuid primary key references public.staff(id),
+ name text not null check(length(trim(name)) between 1 and 120),
+ phone text not null check(phone ~ '^\+[1-9][0-9]{7,14}$'),
+ role text not null check(role in ('Lead','Crew')),
+ active boolean not null default true,
+ photo_path text check(photo_path is null or photo_path like id::text || '/%'),
+ created_at timestamptz not null default now(), updated_at timestamptz not null default now()
 );
-alter table public.slot_settings enable row level security;
-alter table public.slot_windows enable row level security;
-alter table public.slot_rules enable row level security;
-revoke all on public.slot_settings, public.slot_windows, public.slot_rules from anon, authenticated;
-grant select on public.slot_windows to authenticated;
-grant select, update on public.slot_settings to authenticated;
-grant select, insert, update, delete on public.slot_rules to authenticated;
-grant all on public.slot_settings, public.slot_windows, public.slot_rules to service_role;
-create policy admin_slot_windows on public.slot_windows for select to authenticated
- using ((select auth.jwt()->'app_metadata'->>'role') = 'admin');
-create policy admin_slot_settings on public.slot_settings for all to authenticated
- using ((select auth.jwt()->'app_metadata'->>'role') = 'admin')
- with check ((select auth.jwt()->'app_metadata'->>'role') = 'admin');
-create policy admin_slot_rules on public.slot_rules for all to authenticated
- using ((select auth.jwt()->'app_metadata'->>'role') = 'admin')
- with check ((select auth.jwt()->'app_metadata'->>'role') = 'admin');
-alter table public.bookings add column crew_notified_at timestamptz;
-create index bookings_slot_capacity_idx on public.bookings(visit_date, visit_time)
- where kind = 'booking' and status <> 'cancelled';
-
-create schema if not exists private;
-revoke all on schema private from public;
--- Serialize capacity-affecting writes, including admin reschedules and rules.
--- One short transaction lock avoids lock-order deadlocks across whole-day edits.
-create function private.lock_schedule() returns trigger
-language plpgsql set search_path = '' as $$
+insert into public.people(id,name,phone,role,active,created_at,updated_at)
+ select id,name,phone,case when role in ('manager','supervisor') then 'Lead' else 'Crew' end,
+ active,created_at,updated_at from public.staff;
+create table public.person_skills (
+ person_id uuid not null references public.people(id),
+ service_id text not null references public.admin_services(id), primary key(person_id,service_id)
+);
+-- Existing staff identities/crew_lead_id remain intact. Skills are intentionally
+-- unverified, not guessed; admin ticks verified skills before assigning teams.
+alter table public.people enable row level security;
+alter table public.person_skills enable row level security;
+alter table public.admin_services enable row level security;
+revoke all on public.people,public.person_skills,public.admin_services from anon,authenticated;
+grant select,insert,update on public.people to authenticated;
+grant select,insert,delete on public.person_skills to authenticated;
+grant select on public.admin_services to authenticated;
+grant all on public.people,public.person_skills,public.admin_services to service_role;
+create policy admin_people on public.people for all to authenticated
+ using((select auth.jwt()->'app_metadata'->>'role')='admin')
+ with check((select auth.jwt()->'app_metadata'->>'role')='admin');
+create policy admin_person_skills on public.person_skills for all to authenticated
+ using((select auth.jwt()->'app_metadata'->>'role')='admin')
+ with check((select auth.jwt()->'app_metadata'->>'role')='admin');
+create policy admin_service_catalog on public.admin_services for select to authenticated
+ using((select auth.jwt()->'app_metadata'->>'role')='admin');
+create function public.admin_save_person(p_id uuid,p_name text,p_phone text,p_role text,p_active boolean,p_skills text[],p_photo_path text default null)
+returns void language plpgsql security invoker set search_path='' as $$
 begin
+ if (select auth.jwt()->'app_metadata'->>'role') is distinct from 'admin' then
+  raise exception using errcode='42501',message='Admin session required'; end if;
  perform pg_catalog.pg_advisory_xact_lock(7420162);
- return null;
+ insert into public.staff(id,name,phone,role,active) values(p_id,trim(p_name),p_phone,case when p_role='Lead' then 'supervisor' else 'crew' end,p_active)
+ on conflict(id) do update set name=excluded.name,phone=excluded.phone,
+ role=excluded.role,active=excluded.active,updated_at=now();
+ insert into public.people(id,name,phone,role,active,photo_path) values(p_id,trim(p_name),p_phone,p_role,p_active,p_photo_path)
+ on conflict(id) do update set name=excluded.name,phone=excluded.phone,role=excluded.role,
+ active=excluded.active,photo_path=excluded.photo_path,updated_at=now();
+ delete from public.person_skills where person_id=p_id;
+ insert into public.person_skills(person_id,service_id) select p_id,s from (select distinct unnest(coalesce(p_skills,'{}'::text[])) s) skills;
 end $$;
-create trigger lock_booking_schedule before insert or update or delete on public.bookings
- for each statement execute function private.lock_schedule();
-create trigger lock_slot_rules before insert or update or delete on public.slot_rules
- for each statement execute function private.lock_schedule();
-create trigger lock_slot_settings before insert or update or delete on public.slot_settings
- for each statement execute function private.lock_schedule();
-
--- Definer is needed to count all jobs regardless of the caller's RLS visibility.
--- Trigger only; never callable as a public API.
-create function private.enforce_slot_capacity() returns trigger
-language plpgsql security definer set search_path = '' as $$
-declare cap integer; is_blocked boolean;
+revoke all on function public.admin_save_person(uuid,text,text,text,boolean,text[],text) from public;
+grant execute on function public.admin_save_person(uuid,text,text,text,boolean,text[],text) to authenticated;
+-- Mirror profile edits to legacy staff so existing booking/crew texting stays valid.
+create function private.mirror_person_staff() returns trigger
+language plpgsql security definer set search_path='' as $$
 begin
- if new.kind <> 'booking' or new.status = 'cancelled' then return new; end if;
- if TG_OP = 'UPDATE' then
-  if old.kind = 'booking' and old.status <> 'cancelled'
-   and old.visit_date = new.visit_date and old.visit_time = new.visit_time then
-   return new;
-  end if;
- end if;
- select coalesce(r.capacity, s.teams_available), coalesce(r.blocked, false)
- into cap, is_blocked from public.slot_windows w
- cross join public.slot_settings s
- left join public.slot_rules r on r.time_window = w.time_window and r.date = new.visit_date
- where s.id = true and w.time_window = new.visit_time;
- if cap is null or is_blocked or (select count(*) from public.bookings b
-  where b.kind = 'booking' and b.status <> 'cancelled'
-   and b.visit_date = new.visit_date and b.visit_time = new.visit_time and b.id <> new.id) >= cap then
-  raise exception using errcode = 'P0001', message = 'slot_unavailable';
- end if;
+ update public.staff set name=new.name,phone=new.phone,
+ role=case when new.role='Lead' then 'supervisor' else 'crew' end,
+ active=new.active,updated_at=now() where id=new.id;
  return new;
 end $$;
-revoke all on function private.lock_schedule(), private.enforce_slot_capacity() from public;
-create trigger enforce_slot_capacity before insert or update on public.bookings
- for each row execute function private.enforce_slot_capacity();
-
--- Deliberately privileged, read-only aggregate boundary: raw bookings/rules stay
--- private. No counts, capacity, notes, customer fields or reasons can be returned.
-create function public.slot_availability(start_date date, end_date date)
-returns table(date date, "window" text, available boolean)
-language plpgsql stable security definer set search_path = '' as $$
-begin
- if start_date is null or end_date is null or end_date < start_date
-  or end_date - start_date > 61 then
-  raise exception 'Choose a range of at most 62 days';
- end if;
- return query
- select d.day::date, w.time_window,
-  not coalesce(r.blocked, false) and coalesce(n.booked, 0) < coalesce(r.capacity, s.teams_available)
- from pg_catalog.generate_series(start_date::timestamp, end_date::timestamp, interval '1 day') d(day)
- cross join public.slot_windows w
- cross join public.slot_settings s
- left join public.slot_rules r on r.date = d.day::date and r.time_window = w.time_window
- left join (
-  select b.visit_date, b.visit_time, count(*) booked from public.bookings b
-  where b.kind = 'booking' and b.status <> 'cancelled'
-   and b.visit_date between start_date and end_date group by b.visit_date, b.visit_time
- ) n on n.visit_date = d.day::date and n.visit_time = w.time_window
- where s.id = true;
-end $$;
-revoke all on function public.slot_availability(date,date) from public;
-grant execute on function public.slot_availability(date,date) to anon, authenticated, service_role;
-
--- One-tap admin block; invoker RLS applies. Existing capacity/notes are untouched.
-create function public.block_schedule_windows(p_date date, p_windows text[])
-returns void language plpgsql security invoker set search_path = '' as $$
-begin
- if coalesce((select auth.jwt()->'app_metadata'->>'role'), '') <> 'admin' then
-  raise exception using errcode = '42501', message = 'Admin session required';
- end if;
- if p_date is null or p_windows is null or cardinality(p_windows) not between 1 and 7 then
-  raise exception 'Choose a date and valid windows';
- end if;
- insert into public.slot_rules (date, time_window, blocked)
- select p_date, w, true from (select distinct unnest(p_windows) as w) windows
- on conflict (date, time_window) do update set blocked = true;
-end $$;
-revoke all on function public.block_schedule_windows(date,text[]) from public;
-grant execute on function public.block_schedule_windows(date,text[]) to authenticated;
-
--- Claims prevent concurrent/retried sends from duplicating an accepted message.
--- An uncertain provider result stays claimed for manual review rather than retrying.
-create table public.crew_sms_log (
- id uuid primary key default gen_random_uuid(),
- dedupe_key text not null unique,
- booking_id uuid references public.bookings(id) on delete set null,
- staff_id uuid not null references public.staff(id),
- state text not null default 'sending' check (state in ('sending','sent','failed','unknown')),
- created_at timestamptz not null default now(),
- sent_at timestamptz,
- provider_sid text
-);
-alter table public.crew_sms_log enable row level security;
-revoke all on public.crew_sms_log from anon, authenticated;
-grant select on public.crew_sms_log to authenticated;
-grant all on public.crew_sms_log to service_role;
-create policy admin_crew_sms_read on public.crew_sms_log for select to authenticated
- using ((select auth.jwt()->'app_metadata'->>'role') = 'admin');
+revoke all on function private.mirror_person_staff() from public;
+create trigger mirror_person_staff after update on public.people
+ for each row execute function private.mirror_person_staff();
+insert into storage.buckets(id,name,public,file_size_limit,allowed_mime_types)
+ values('admin-people-photos','admin-people-photos',false,5242880,array['image/jpeg','image/png','image/webp']);
+create policy admin_people_photo_read on storage.objects for select to authenticated
+ using(bucket_id='admin-people-photos' and (select auth.jwt()->'app_metadata'->>'role')='admin');
+create policy admin_people_photo_insert on storage.objects for insert to authenticated
+ with check(bucket_id='admin-people-photos' and (select auth.jwt()->'app_metadata'->>'role')='admin'
+ and exists(select 1 from public.people p where p.id::text=(storage.foldername(storage.objects.name))[1]));
+create policy admin_people_photo_update on storage.objects for update to authenticated
+ using(bucket_id='admin-people-photos' and (select auth.jwt()->'app_metadata'->>'role')='admin')
+ with check(bucket_id='admin-people-photos' and (select auth.jwt()->'app_metadata'->>'role')='admin'
+ and exists(select 1 from public.people p where p.id::text=(storage.foldername(storage.objects.name))[1]));
+create policy admin_people_photo_delete on storage.objects for delete to authenticated
+ using(bucket_id='admin-people-photos' and (select auth.jwt()->'app_metadata'->>'role')='admin');
 commit;
 ```
 
-### Nightly schedule SQL (separate, inactive review script)
-
-`supabase/review/crew-nightly-schedule.sql`
+### 20261203053134_admin_daily_teams.sql
 
 ```sql
--- REVIEW ONLY. Do not run until Phase 2 and both crew Edge Functions are deployed.
--- Create a dedicated Supabase Auth user with app_metadata.role = admin.
--- Set CREW_SCHEDULER_USER_ID in Edge secrets to that user's UUID.
--- Store crew_scheduler_email, crew_scheduler_password, project_url and
--- publishable_key using the Vault UI. Never commit actual credentials.
--- The password grant obtains a fresh verified admin JWT each night; no expiring
--- user access token is hard-coded in cron. Disable the scheduler user to revoke.
-create extension if not exists pg_cron;
-create extension if not exists pg_net with schema extensions;
-create extension if not exists http with schema extensions;
-create or replace function private.invoke_crew_nightly() returns void
-language plpgsql security definer set search_path = '' as $$
-declare base text; api_key text; email text; password text;
- token_response record; jwt text;
+-- REVIEW ONLY. Apply after people/skills, never in this task.
+begin;
+create table public.teams (
+ id uuid primary key default gen_random_uuid(),
+ name text not null check(length(trim(name)) between 1 and 80),
+ vehicle text not null default '' check(length(vehicle)<=120),
+ max_jobs_per_session integer not null default 1 check(max_jobs_per_session between 1 and 10)
+);
+create table public.daily_teams (
+ date date not null,team_id uuid not null references public.teams(id),
+ name text not null check(length(trim(name)) between 1 and 80),
+ vehicle text not null default '' check(length(vehicle)<=120),
+ lead_id uuid references public.people(id),primary key(date,team_id)
+);
+create table public.daily_team_members (
+ date date not null,person_id uuid not null references public.people(id),team_id uuid not null,
+ primary key(date,person_id), unique(date,person_id,team_id),
+ foreign key(date,team_id) references public.daily_teams(date,team_id) on delete cascade
+);
+alter table public.daily_teams add constraint daily_team_lead_is_member
+ foreign key(date,lead_id,team_id) references public.daily_team_members(date,person_id,team_id)
+ deferrable initially deferred;
+alter table public.teams enable row level security;
+alter table public.daily_teams enable row level security;
+alter table public.daily_team_members enable row level security;
+revoke all on public.teams,public.daily_teams,public.daily_team_members from anon,authenticated;
+grant select,insert,update,delete on public.teams,public.daily_teams,public.daily_team_members to authenticated;
+grant all on public.teams,public.daily_teams,public.daily_team_members to service_role;
+create policy admin_teams on public.teams for all to authenticated
+ using((select auth.jwt()->'app_metadata'->>'role')='admin') with check((select auth.jwt()->'app_metadata'->>'role')='admin');
+create policy admin_daily_teams on public.daily_teams for all to authenticated
+ using((select auth.jwt()->'app_metadata'->>'role')='admin') with check((select auth.jwt()->'app_metadata'->>'role')='admin');
+create policy admin_daily_members on public.daily_team_members for all to authenticated
+ using((select auth.jwt()->'app_metadata'->>'role')='admin') with check((select auth.jwt()->'app_metadata'->>'role')='admin');
+-- Serialize roster, skills and assignment changes with the existing booking lock.
+create trigger lock_people before insert or update or delete on public.people for each statement execute function private.lock_schedule();
+create trigger lock_person_skills before insert or update or delete on public.person_skills for each statement execute function private.lock_schedule();
+create trigger lock_teams before insert or update or delete on public.teams for each statement execute function private.lock_schedule();
+create trigger lock_daily_teams before insert or update or delete on public.daily_teams for each statement execute function private.lock_schedule();
+create trigger lock_daily_members before insert or update or delete on public.daily_team_members for each statement execute function private.lock_schedule();
+create function public.admin_save_daily_team(p_date date,p_team uuid,p_name text,p_vehicle text,p_capacity integer default 1)
+returns uuid language plpgsql security invoker set search_path='' as $$
+declare team uuid:=coalesce(p_team,gen_random_uuid());
 begin
- if extract(hour from now() at time zone 'America/Vancouver') <> 19 then return; end if;
- select decrypted_secret into base from vault.decrypted_secrets where name = 'project_url';
- select decrypted_secret into api_key from vault.decrypted_secrets where name = 'publishable_key';
- select decrypted_secret into email from vault.decrypted_secrets where name = 'crew_scheduler_email';
- select decrypted_secret into password from vault.decrypted_secrets where name = 'crew_scheduler_password';
- if base is null or api_key is null or email is null or password is null then
-  raise exception 'Crew scheduler Vault configuration is incomplete';
- end if;
- select * into token_response from extensions.http((
-  'POST', base || '/auth/v1/token?grant_type=password',
-  array[extensions.http_header('apikey', api_key)], 'application/json',
-  jsonb_build_object('email', email, 'password', password)::text
- )::extensions.http_request);
- if token_response.status <> 200 then raise exception 'Crew scheduler authentication failed'; end if;
- jwt := token_response.content::jsonb->>'access_token';
- if jwt is null then raise exception 'Crew scheduler JWT missing'; end if;
- perform net.http_post(
-  url := base || '/functions/v1/crew-next-day',
-  headers := jsonb_build_object('Content-Type', 'application/json', 'apikey', api_key, 'Authorization', 'Bearer ' || jwt),
-  body := '{}'::jsonb, timeout_milliseconds := 120000
- );
+ if (select auth.jwt()->'app_metadata'->>'role') is distinct from 'admin' then
+  raise exception using errcode='42501',message='Admin session required'; end if;
+ perform pg_catalog.pg_advisory_xact_lock(7420162);
+ insert into public.teams(id,name,vehicle,max_jobs_per_session) values(team,p_name,p_vehicle,p_capacity)
+ on conflict(id) do update set name=excluded.name,vehicle=excluded.vehicle,max_jobs_per_session=excluded.max_jobs_per_session;
+ insert into public.daily_teams(date,team_id,name,vehicle) values(p_date,team,p_name,p_vehicle)
+ on conflict(date,team_id) do update set name=excluded.name,vehicle=excluded.vehicle;
+ return team;
 end $$;
-revoke all on function private.invoke_crew_nightly() from public, anon, authenticated;
--- Hourly UTC, with named-zone checks in SQL AND the sender, follows Vancouver
--- timezone rules without assuming a fixed UTC offset. Deduplication is per day/lead.
-select cron.schedule('livo-crew-next-day-7pm', '0 * * * *',
- 'select private.invoke_crew_nightly()');
--- Monitor cron.job_run_details and net._http_response; ambiguous SMS results
--- remain claimed in crew_sms_log and need provider review before a manual resend.
+create function public.admin_move_person(p_date date,p_person uuid,p_team uuid)
+returns void language plpgsql security invoker set search_path='' as $$
+begin
+ if (select auth.jwt()->'app_metadata'->>'role') is distinct from 'admin' then
+  raise exception using errcode='42501',message='Admin session required'; end if;
+ perform pg_catalog.pg_advisory_xact_lock(7420162);
+ if p_team is not null and not exists(select 1 from public.people where id=p_person and active) then
+  raise exception 'Only active people can join a team'; end if;
+ update public.daily_teams set lead_id=null where date=p_date and lead_id=p_person and (p_team is null or team_id<>p_team);
+ if p_team is null then delete from public.daily_team_members where date=p_date and person_id=p_person;
+ else
+  insert into public.daily_team_members(date,person_id,team_id) values(p_date,p_person,p_team)
+  on conflict(date,person_id) do update set team_id=excluded.team_id;
+  update public.daily_teams set lead_id=p_person where date=p_date and team_id=p_team and lead_id is null
+   and exists(select 1 from public.people where id=p_person and role='Lead' and active);
+ end if;
+end $$;
+create function public.admin_set_team_lead(p_date date,p_team uuid,p_lead uuid)
+returns void language plpgsql security invoker set search_path='' as $$
+begin
+ if (select auth.jwt()->'app_metadata'->>'role') is distinct from 'admin' then
+  raise exception using errcode='42501',message='Admin session required'; end if;
+ perform pg_catalog.pg_advisory_xact_lock(7420162);
+ if p_lead is not null and not exists(select 1 from public.people p join public.daily_team_members m on m.person_id=p.id
+  where m.date=p_date and m.team_id=p_team and p.id=p_lead and p.active and p.role='Lead') then
+  raise exception 'Choose an active Lead who is in this team'; end if;
+ update public.daily_teams set lead_id=p_lead where date=p_date and team_id=p_team;
+end $$;
+create function public.admin_copy_yesterday(p_date date)
+returns void language plpgsql security invoker set search_path='' as $$
+begin
+ if (select auth.jwt()->'app_metadata'->>'role') is distinct from 'admin' then
+  raise exception using errcode='42501',message='Admin session required'; end if;
+ perform pg_catalog.pg_advisory_xact_lock(7420162);
+ if exists(select 1 from public.daily_teams where date=p_date) then raise exception 'Copy teams onto an empty day; existing teams will not be replaced'; end if;
+ if not exists(select 1 from public.daily_teams where date=p_date-1) then raise exception 'Yesterday has no teams to copy'; end if;
+ insert into public.daily_teams(date,team_id,name,vehicle)
+ select p_date,team_id,name,vehicle from public.daily_teams where date=p_date-1;
+ insert into public.daily_team_members(date,person_id,team_id)
+ select p_date,m.person_id,m.team_id from public.daily_team_members m join public.people p on p.id=m.person_id
+ where m.date=p_date-1 and p.active;
+ update public.daily_teams d set lead_id=y.lead_id from public.daily_teams y,public.people p
+ where d.date=p_date and y.date=p_date-1 and d.team_id=y.team_id and p.id=y.lead_id and p.active and p.role='Lead'
+ and exists(select 1 from public.daily_team_members m where m.date=p_date and m.team_id=d.team_id and m.person_id=p.id);
+end $$;
+revoke all on function public.admin_save_daily_team(date,uuid,text,text,integer),public.admin_move_person(date,uuid,uuid),
+ public.admin_set_team_lead(date,uuid,uuid),public.admin_copy_yesterday(date) from public;
+grant execute on function public.admin_save_daily_team(date,uuid,text,text,integer),public.admin_move_person(date,uuid,uuid),
+ public.admin_set_team_lead(date,uuid,uuid),public.admin_copy_yesterday(date) to authenticated;
+commit;
 ```
 
-### Full updated send-booking-confirmation Edge Function
+### 20261203053135_admin_team_sessions.sql
 
-`supabase/functions/send-booking-confirmation/index.ts`
-
-```typescript
-// LIVO — send-booking-confirmation (2026-11-23: estimates, location and preparation in confirmations)
-// Stores a booking OR a quote request, saves the customer's details when they
-// asked for it, and sends text + email confirmations (customer) and a new-job
-// alert with photo links (LIVO).
-// Deployment is handled separately by Claude after review.
-//
-// Secrets: TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM, RESEND_API_KEY, RESEND_FROM,
-//          LIVO_ALERT_PHONE, LIVO_ALERT_EMAIL (where new-job alerts go)
-//          SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY (auto-injected)
-
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.86.0";
-
-const cors = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
-};
-const money = (n: number) => "$" + Math.round(n);
-const clip = (s: unknown, n = 500) => (typeof s === "string" ? s.trim().slice(0, n) : "");
-const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
-
-interface Item { svcName: string; group: string; size: string; freq: string; price: number }
-interface Payload {
-  kind?: "booking" | "quote"; segment?: "residential" | "commercial";
-  name: string; email: string; phone: string; business?: string; propertyNickname?: string;
-  address?: string; access?: string; date: string; time: string;
-  div?: string; sub?: string; tier?: string; service?: string;
-  items: Item[]; total: number; firstTime: boolean;
-  description?: string; notes?: string;
-  photos?: string[]; save?: boolean; placeId?: string; session?: string;
-  home?: { tier: string; fullBathrooms: number; halfBathrooms: number; city?: string };
-  prep?: string[]; estimate?: number | null; location?: string;
-}
-// Optional structured home details, saved only with the customer's home.
-const homeOf = (p: Payload) => {
-  const h = p.home;
-  if (!h || !['studio', '1bed', '2bed', '3bed', '4bed'].includes(h.tier) ||
-      !Number.isInteger(h.fullBathrooms) || h.fullBathrooms < 0 || h.fullBathrooms > 99 ||
-      !Number.isInteger(h.halfBathrooms) || h.halfBathrooms < 0 || h.halfBathrooms > 99) return null;
-  return { tier: h.tier, fullBathrooms: h.fullBathrooms, halfBathrooms: h.halfBathrooms, city: clip(h.city, 80) };
-};
-// "Get ready for your crew" lines sent by the website (src/data/services.ts PREP); max 6, short text only
-const prepOf = (p: Payload) => (Array.isArray(p.prep) ? p.prep : []).map((x) => clip(x, 140)).filter(Boolean).slice(0, 6);
-
-const estimateOf = (p: Payload): number | null => typeof p.estimate === "number" && Number.isFinite(p.estimate) && p.estimate >= 0 ? Math.round(p.estimate) : null;
-const estimateText = (p: Payload, estimate: number) => money(estimate) + (p.segment === "commercial" ? " + tax" : "");
-const locationOf = (p: Payload) => clip(p.location, 160);
-const serviceOf = (p: Payload) => clip(p.service, 120) || clip(p.items[0]?.group, 120);
-
-function customerSms(kind: string, ref: string, when: string, p: Payload) {
-  const service = serviceOf(p), estimate = estimateOf(p);
-  if (kind === "quote") return [
-    `LIVO: quote request received #${ref} for ${service}.`,
-    estimate != null ? `Rough price from ${estimateText(p, estimate)}. Final price confirmed on site.` : "",
-    "We'll text your quote, usually the same day. Questions? 888-802-LIVO",
-  ].filter(Boolean).join("\n");
-  return [
-    `LIVO: booking received #${ref}`,
-    when,
-    `${service} · ${money(p.total)}, pay after the job`,
-    "We'll text you to confirm your crew.",
-    prepOf(p).length ? `Get ready: ${prepOf(p).slice(0, 2).join(" ")}` : "",
-    "Full list in your email. Questions? 888-802-LIVO",
-  ].filter(Boolean).join("\n");
-}
-
-function alertSms(kind: string, ref: string, when: string, p: Payload, photoCount: number) {
-  const estimate = estimateOf(p);
-  return [
-    `NEW ${kind.toUpperCase()} #${ref} · ${p.segment === "commercial" ? "commercial" : "residential"}`,
-    serviceOf(p),
-    `${clip(p.business, 60) || p.name} · ${p.phone}`,
-    when,
-    locationOf(p) ? `Location: ${locationOf(p)}` : "",
-    kind === "quote" && estimate != null ? `Rough price from ${estimateText(p, estimate)}` : "",
-    photoCount ? `${photoCount} photos — see email` : "",
-  ].filter(Boolean).join("\n");
-}
-
-async function sha256(s: string) {
-  const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
-  return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
-}
-
-Deno.serve(async (req) => {
-  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
-  if (req.method !== "POST") return json({ error: "Use POST." }, 405);
-  try {
-    const body = (await req.json()) as Payload;
-    if (!body?.name || !body?.email || !/^\+1\d{10}$/.test(body?.phone ?? "")) return json({ error: "Missing name, email, or phone." }, 400);
-    if (!Array.isArray(body.items) || body.items.length === 0 || body.items.length > 20) return json({ error: "No services in order." }, 400);
-    const kind = body.kind === "quote" ? "quote" : "booking";
-    const segment = body.segment === "commercial" ? "commercial" : "residential";
-    const photos = (body.photos ?? []).filter((p) => /^incoming\/\d{4}-\d{2}-\d{2}\/[a-f0-9]{8,64}\.jpg$/.test(p)).slice(0, 10);
-
-    const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
-
-    if (kind === "booking") {
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(body.date || "")) return json({ error: "Choose a valid date." }, 400);
-      const { data: slots, error } = await db.rpc("slot_availability", { start_date: body.date, end_date: body.date });
-      if (error) return json({ error: "Availability could not be checked. Please try again." }, 503);
-      if (!slots?.some((s: { window: string; available: boolean }) => s.window === body.time && s.available))
-        return json({ error: "That time is no longer available, please pick another." }, 409);
-    }
-
-    // ---- saved customer (only if asked, or already signed in) ----
-    let customerId: string | null = null; let placeId: string | null = null;
-    if (body.session) {
-      const { data: s } = await db.from("customer_sessions").select("customer_id").eq("token_hash", await sha256(body.session)).gt("expires_at", new Date().toISOString()).maybeSingle();
-      customerId = s?.customer_id ?? null;
-    }
-    const authenticatedCustomerId = customerId;
-    if (body.save || customerId) {
-      if (!customerId) {
-        const { data: existing } = await db.from("customers").select("id").eq("phone", body.phone).maybeSingle();
-        if (existing) customerId = existing.id; // not signed in: never overwrite an existing profile, only add the place
-        else {
-          const { data: c } = await db.from("customers").insert({ phone: body.phone, name: clip(body.name, 120), email: clip(body.email, 200), company: clip(body.business, 120) || null }).select("id").single();
-          customerId = c?.id ?? null;
-        }
-      } else {
-        await db.from("customers").update({ name: clip(body.name, 120), email: clip(body.email, 200), company: clip(body.business, 120) || undefined, updated_at: new Date().toISOString() }).eq("id", customerId);
-      }
-      if (customerId) {
-        const addr = clip(body.address, 300);
-        const { data: own } = body.placeId ? await db.from("places").select("id").eq("id", body.placeId).eq("customer_id", customerId).maybeSingle() : { data: null };
-        const { data: same } = own ? { data: own } : await db.from("places").select("id").eq("customer_id", customerId).ilike("address", addr).maybeSingle();
-        if (same) { placeId = same.id; if (authenticatedCustomerId && (body.access || homeOf(body) || body.propertyNickname)) await db.from("places").update({ ...(body.propertyNickname ? { label: clip(body.propertyNickname, 60) } : {}), ...(body.access ? { access_notes: clip(body.access, 300) } : {}), ...(homeOf(body) ? { home_details: homeOf(body) } : {}) }).eq("id", placeId).eq("customer_id", customerId); }
-        else if (addr) {
-          const { count } = await db.from("places").select("id", { count: "exact", head: true }).eq("customer_id", customerId);
-          const label = clip(body.propertyNickname, 60) || clip(body.business, 60) || (segment === "commercial" ? "Business" : (count ?? 0) ? `Home ${(count ?? 0) + 1}` : "Home");
-          const { data: p } = await db.from("places").insert({ customer_id: customerId, label, address: addr, segment, business: clip(body.business, 120) || null, access_notes: clip(body.access, 300) || null, home_details: homeOf(body) }).select("id").single();
-          placeId = p?.id ?? null;
-        }
-      }
-    }
-
-    // ---- store the booking / quote ----
-    const { data: booking, error: dbErr } = await db.from("bookings").insert({
-      kind, segment, division: clip(body.div, 60), sub_service: clip(body.sub, 80), tier: clip(body.tier, 40),
-      customer_name: clip(body.name, 120), customer_email: clip(body.email, 200), customer_phone: body.phone,
-      business_name: clip(body.business, 120) || null,
-      address: clip(body.address, 300) || null, access_notes: clip(body.access, 300) || null,
-      visit_date: body.date, visit_time: clip(body.time, 40),
-      items: body.items, total: kind === "quote" ? 0 : Math.max(0, Math.round(body.total)),
-      first_time_discount: kind === "booking" && !!body.firstTime,
-      description: clip(body.description, 2000) || null, notes: clip(body.notes, 1000) || null,
-      photos, customer_id: customerId, place_id: placeId, status: "pending",
-    }).select().single();
-    // The database trigger repeats the check atomically, including concurrent requests.
-    if (dbErr?.message.includes("slot_unavailable")) return json({ error: "That time is no longer available, please pick another." }, 409);
-    if (dbErr) return json({ error: "Could not save request." }, 500);
-
-    const ref = booking.id.slice(0, 8).toUpperCase();
-    const nice = /^\d{4}-\d{2}-\d{2}$/.test(body.date) ? new Date(body.date + "T12:00:00Z").toLocaleDateString("en-CA", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }) : body.date;
-    const when = `${nice} · ${body.time}`;
-    const service = clip(body.service, 120) || body.items[0].group;
-
-    // ---- customer confirmation ----
-    const sms = customerSms(kind, ref, when, body);
-    const smsResult = await sendSms(body.phone, sms);
-    const emailResult = await sendEmail(body.email, kind === "quote" ? `We got your LIVO quote request — #${ref}` : `Your LIVO booking — #${ref}`, customerHtml(kind, ref, when, { ...body, photos }));
-
-    // ---- alert LIVO (with 7-day photo links) ----
-    const links: string[] = [];
-    for (const p of photos) {
-      const { data } = await db.storage.from("quote-photos").createSignedUrl(p, 60 * 60 * 24 * 7);
-      if (data?.signedUrl) links.push(data.signedUrl);
-    }
-    const alertTo = Deno.env.get("LIVO_ALERT_PHONE");
-    if (alertTo) await sendSms(alertTo, alertSms(kind, ref, when, body, photos.length));
-    const alertMail = Deno.env.get("LIVO_ALERT_EMAIL");
-    if (alertMail) await sendEmail(alertMail, `New ${kind} #${ref} — ${service}`, alertHtml(kind, ref, when, { ...body, photos }, links));
-
-    return json({ ok: true, ref, booking_id: booking.id, sms: smsResult, email: emailResult });
-  } catch (e) {
-    return json({ error: "Unexpected error.", detail: String(e) }, 500);
-  }
-});
-
-function json(obj: unknown, status = 200) {
-  return new Response(JSON.stringify(obj), { status, headers: { ...cors, "Content-Type": "application/json" } });
-}
-
-async function sendSms(to: string, bodyText: string) {
-  const sid = Deno.env.get("TWILIO_ACCOUNT_SID"), token = Deno.env.get("TWILIO_AUTH_TOKEN"), from = Deno.env.get("TWILIO_FROM");
-  if (!sid || !token || !from) return { sent: false, reason: "twilio-not-configured" };
-  const resp = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}/Messages.json`, {
-    method: "POST",
-    headers: { Authorization: "Basic " + btoa(`${sid}:${token}`), "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ To: to, From: from, Body: bodyText }),
-  });
-  const data = await resp.json();
-  return resp.ok ? { sent: true, sid: data.sid } : { sent: false, reason: data.message };
-}
-
-async function sendEmail(to: string, subject: string, html: string) {
-  const key = Deno.env.get("RESEND_API_KEY"), from = Deno.env.get("RESEND_FROM");
-  if (!key || !from) return { sent: false, reason: "resend-not-configured" };
-  const resp = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ from, to, subject, html }),
-  });
-  const data = await resp.json();
-  return resp.ok ? { sent: true, id: data.id } : { sent: false, reason: data.message };
-}
-
-const frame = (title: string, sub: string, inner: string) => `
-  <div style="font-family:Arial,Helvetica,sans-serif;max-width:520px;margin:0 auto;color:#2C2C2C">
-    <div style="background-color:#6B3FA0;background-image:linear-gradient(135deg,#6B3FA0,#4A2A73);padding:24px;border-radius:14px 14px 0 0">
-      <h1 style="color:#fff;margin:0;font-size:22px">${title}</h1><p style="color:#e9dcf3;margin:6px 0 0">${sub}</p>
-    </div>
-    <div style="border:1px solid #eee;border-top:none;padding:24px;border-radius:0 0 14px 14px">${inner}</div>
-  </div>`;
-
-const emailLine = (label: string, value?: string) => value ? `<tr><th scope="row" align="left" style="vertical-align:top;color:#666;font-weight:400;padding:5px 12px 5px 0;white-space:nowrap">${esc(label)}</th><td style="padding:5px 0;overflow-wrap:anywhere">${esc(value).replace(/\n/g, "<br>")}</td></tr>` : "";
-
-function requestDetails(kind: string, when: string, p: Payload) {
-  return `<table style="width:100%;border-collapse:collapse;font-size:14px;margin:12px 0">
-    ${emailLine("Service", serviceOf(p))}${emailLine(kind === "quote" ? "Preferred date" : "Date", when)}${emailLine("Address", clip(p.address, 300) || "Not provided")}${emailLine("Access notes", clip(p.access, 300))}${emailLine("Location", locationOf(p))}${emailLine("Photos sent", String(Array.isArray(p.photos) ? p.photos.length : 0))}
-  </table>`;
-}
-
-function prepHtml(p: Payload) {
-  const prep = prepOf(p);
-  return prep.length ? `<div style="background:#F6F9D9;border-radius:10px;padding:14px 16px;margin:16px 0"><b style="font-size:15px">Get ready for your crew</b>
-    <ul style="margin:8px 0 0;padding-left:18px;line-height:1.6">${prep.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>` : "";
-}
-
-function customerHtml(kind: string, ref: string, when: string, p: Payload) {
-  const details = requestDetails(kind, when, p);
-  const footer = `<p style="color:#666;font-size:13px">${kind === "quote" ? "We text you your quote, usually the same day." : "We text you to confirm your crew."} Questions? Call <b>888-802-LIVO</b>.</p>`;
-  if (kind === "quote") {
-    const estimate = estimateOf(p);
-    return frame("Quote request received", `Reference #${esc(ref)}`, `<p>Hi ${esc(p.name)}, thanks for asking LIVO for a quote.</p>
-      ${details}
-      <p style="background:#F3EEFA;border-radius:10px;padding:12px 14px">${estimate != null ? `<b>Rough price from ${estimateText(p, estimate)}</b> (final price confirmed on site)` : "<b>Price:</b> in your quote"}</p>
-      <p style="background:#F6F9D9;border-radius:10px;padding:12px 14px"><b>What happens next</b><br>1. We look at your photos and details.<br>2. You get your quote by text and email, usually the same day.<br>3. Say yes and we lock in your date.</p>
-      ${prepHtml(p)}${footer}`);
-  }
-  const rows = p.items.map((i) => `<tr><td style="padding:8px 0;border-bottom:1px solid #eee">${esc(i.group)}<br><span style="color:#777;font-size:13px">${esc(i.size)} · ${esc(i.freq)}</span></td>` +
-    `<td align="right" style="padding:8px 0;border-bottom:1px solid #eee;font-weight:700;color:#6B3FA0">${money(i.price)}</td></tr>`).join("");
-  return frame("Booking received", `Reference #${esc(ref)}`, `<p>Hi ${esc(p.name)}, thanks for booking with LIVO.</p>
-    ${details}
-    <table style="width:100%;border-collapse:collapse;margin:12px 0">${rows}</table>
-    <table style="width:100%;border-collapse:collapse"><tr><td style="font-weight:800;font-size:18px;padding-top:10px">Total${p.firstTime ? " (first-booking discount applied)" : ""}</td><td align="right" style="font-weight:800;font-size:18px;padding-top:10px">${money(p.total)}</td></tr></table>
-    ${p.notes ? `<p style="font-size:13px;line-height:1.5"><b>Notes:</b> ${esc(clip(p.notes, 1000))}</p>` : ""}
-    ${prepHtml(p)}
-    <p style="color:#666;font-size:13px">No payment now. <b>Pay after the job.</b></p>${footer}`);
-}
-
-function alertHtml(kind: string, ref: string, when: string, p: Payload, links: string[]) {
-  const estimate = estimateOf(p);
-  return frame(`New ${esc(kind)} #${esc(ref)}`, `${esc(p.segment ?? "")} · ${esc(serviceOf(p))}`, `
-    <table style="font-size:14px">${emailLine("Name", p.name)}${emailLine("Business", p.business)}${emailLine("Phone", p.phone)}${emailLine("Email", p.email)}${emailLine("Address", p.address)}${emailLine("Access", p.access)}${emailLine("Location", locationOf(p))}${emailLine("When", when)}${emailLine("Size / quote", p.items[0].size)}${emailLine("How often", p.items[0].freq)}${kind === "booking" ? emailLine("Total", money(p.total)) : ""}${kind === "quote" && estimate != null ? emailLine("Rough price", `from ${estimateText(p, estimate)} (final price confirmed on site)`) : ""}${emailLine("Photos sent", String(Array.isArray(p.photos) ? p.photos.length : 0))}${emailLine("Description", p.description)}${emailLine("Notes", p.notes)}</table>
-    ${links.length ? `<p style="margin-top:16px;font-weight:700">Photos (links work for 7 days)</p>${links.map((u, i) => `<a href="${esc(u)}" style="display:inline-block;margin:0 8px 8px 0">Photo ${i + 1}</a>`).join("")}` : ""}`);
-}
-```
-
-### Full admin-crew-text Edge Function
-
-`supabase/functions/admin-crew-text/index.ts`
-
-```typescript
-import {
-  fingerprint,
-  json,
-  requireAdmin,
-  sendClaimed,
-} from "../_shared/crew.ts";
-import { type CrewJob, crewMessage } from "../_shared/crew-message.ts";
-Deno.serve(async (req) => {
-  if (req.method === "OPTIONS") return json({});
-  if (req.method !== "POST") return json({ error: "Use POST." }, 405);
-  let auth;
-  try {
-    auth = await requireAdmin(req);
-  } catch {
-    return json({ error: "Admin session required." }, 403);
-  }
-  try {
-    const body = await req.json();
-    if (
-      !["preview", "send"].includes(body.action) ||
-      !/^[0-9a-f-]{36}$/i.test(body.booking_id || "")
-    ) return json({ error: "Choose a booking and action." }, 400);
-    const { db } = auth;
-    const { data: booking, error } = await db.from("bookings").select("*").eq(
-      "id",
-      body.booking_id,
-    ).single();
-    if (
-      error || !booking || booking.kind !== "booking" ||
-      booking.status === "cancelled" || !booking.crew_lead_id
-    ) return json({ error: "Choose an active booking with a crew lead." }, 400);
-    const { data: lead, error: staffError } = await db.from("staff").select(
-      "id,phone,active",
-    ).eq("id", booking.crew_lead_id).single();
-    if (staffError || !lead?.active) {
-      return json({ error: "Choose an active crew lead." }, 400);
-    }
-    const message = crewMessage(booking as CrewJob),
-      hash = await fingerprint(message, lead.phone, lead.id);
-    if (body.action === "preview") {
-      return json({ message, phone: lead.phone, fingerprint: hash });
-    }
-    if (body.fingerprint !== hash) {
-      return json({
-        error: "Booking or crew details changed. Preview the text again.",
-      }, 409);
-    }
-    if (!/^[0-9a-f-]{36}$/i.test(body.request_id || "")) {
-      return json({ error: "A send request ID is required." }, 400);
-    }
-    const sent_at = await sendClaimed(
-      db,
-      `job:${booking.id}:${lead.id}:${hash}:${body.request_id}`,
-      lead.id,
-      booking.id,
-      lead.phone,
-      message,
-    );
-    const saved = await db.from("bookings").update({
-      crew_notified_at: sent_at,
-    }).eq("id", booking.id).select("id").single();
-    if (saved.error) {
-      return json({
-        error:
-          "Text accepted, but booking timestamp could not be saved. Retry this same request to repair it.",
-      }, 500);
-    }
-    return json({ sent_at });
-  } catch (e) {
-    return json({
-      error: e instanceof Error ? e.message : "Could not send crew text.",
-    }, 500);
-  }
-});
-```
-
-### Full crew-next-day Edge Function
-
-`supabase/functions/crew-next-day/index.ts`
-
-```typescript
-import { json, requireAdmin, sendClaimed } from "../_shared/crew.ts";
-import {
-  type CrewJob,
-  nextDate,
-  nightlyMessage,
-  vancouverParts,
-} from "../_shared/crew-message.ts";
-Deno.serve(async (req) => {
-  if (req.method === "OPTIONS") return json({});
-  if (req.method !== "POST") return json({ error: "Use POST." }, 405);
-  let auth;
-  try {
-    auth = await requireAdmin(req);
-  } catch {
-    return json({ error: "Admin session required." }, 403);
-  }
-  try {
-    // Only the dedicated scheduler admin may invoke this bulk sender.
-    if (auth.user.id !== Deno.env.get("CREW_SCHEDULER_USER_ID")) {
-      return json({ error: "Scheduler admin required." }, 403);
-    }
-    const local = vancouverParts();
-    if (local.hour !== 19) return json({ skipped: true });
-    const date = nextDate(local.date), { db } = auth;
-    const all = async (
-      table: string,
-      select: string,
-      filter: (query: any) => any,
-    ) => {
-      const rows: any[] = [];
-      for (let start = 0;; start += 500) {
-        const { data, error } = await filter(db.from(table).select(select))
-          .order("id").range(start, start + 499);
-        if (error) throw new Error("Could not load next-day schedule.");
-        rows.push(...data);
-        if (data.length < 500) return rows;
-      }
-    };
-    const [staff, jobs] = await Promise.all([
-      all("staff", "id,phone", (q) => q.eq("active", true)),
-      all(
-        "bookings",
-        "id,kind,status,crew_lead_id,customer_name,visit_date,visit_time,address,access_notes,items,sub_service,division",
-        (q) =>
-          q.eq("kind", "booking").neq("status", "cancelled").eq(
-            "visit_date",
-            date,
-          ).not("crew_lead_id", "is", null),
-      ),
-    ]);
-    let sent = 0;
-    const failed: string[] = [];
-    for (const lead of staff) {
-      const assigned = jobs.filter((j) =>
-        j.crew_lead_id === lead.id
-      ) as CrewJob[];
-      if (!assigned.length) continue; // Being assigned as a lead defines crew leads; role remains manager/supervisor/crew.
-      try {
-        await sendClaimed(
-          db,
-          `nightly:${date}:${lead.id}`,
-          lead.id,
-          null,
-          lead.phone,
-          nightlyMessage(date, assigned),
-        );
-        sent++;
-      } catch {
-        failed.push(lead.id);
-      }
-    }
-    return json({ date, sent, failed }, failed.length ? 500 : 200);
-  } catch {
-    return json({ error: "Could not process next-day crew texts." }, 500);
-  }
-});
-```
-
-### Full shared authentication and Twilio implementation
-
-`supabase/functions/_shared/crew.ts`
-
-```typescript
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.86.0";
-export const cors = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers":
-    "authorization, x-client-info, apikey, content-type",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
-};
-export const json = (value: unknown, status = 200) =>
-  new Response(JSON.stringify(value), {
-    status,
-    headers: { ...cors, "Content-Type": "application/json" },
-  });
-export function serverDb() {
-  return createClient(
-    Deno.env.get("SUPABASE_URL")!,
-    Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
-    { auth: { persistSession: false, autoRefreshToken: false } },
-  );
-}
-export async function requireAdmin(req: Request) {
-  const token = req.headers.get("Authorization")?.match(/^Bearer (.+)$/i)?.[1];
-  if (!token) throw new Error("Admin session required.");
-  const db = serverDb();
-  const { data, error } = await db.auth.getUser(token);
-  if (error || data.user?.app_metadata?.role !== "admin") {
-    throw new Error("Admin session required.");
-  }
-  return { db, user: data.user };
-}
-export async function fingerprint(
-  message: string,
-  phone: string,
-  lead: string,
-) {
-  const bytes = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(JSON.stringify([message, phone, lead])),
-  );
-  return [...new Uint8Array(bytes)].map((n) => n.toString(16).padStart(2, "0"))
-    .join("");
-}
-export async function sendClaimed(
-  db: ReturnType<typeof serverDb>,
-  key: string,
-  staffId: string,
-  bookingId: string | null,
-  to: string,
-  body: string,
-) {
-  if (!/^\+[1-9]\d{7,14}$/.test(to)) throw new Error("Crew phone is invalid.");
-  const sid = Deno.env.get("TWILIO_ACCOUNT_SID"),
-    token = Deno.env.get("TWILIO_AUTH_TOKEN"),
-    from = Deno.env.get("TWILIO_FROM");
-  if (!sid || !token || !from) {
-    throw new Error("Crew texting is not configured.");
-  }
-  const { data: claim, error } = await db.from("crew_sms_log").insert({
-    dedupe_key: key,
-    staff_id: staffId,
-    booking_id: bookingId,
-  }).select("id").single();
-  if (error?.code === "23505") {
-    const { data: existing, error: readError } = await db.from("crew_sms_log")
-      .select("state,sent_at").eq("dedupe_key", key).single();
-    if (!readError && existing?.state === "sent") {
-      return existing.sent_at as string;
-    }
-    throw new Error(
-      "This send is already processing or needs review. Check the SMS log before sending again.",
-    );
-  }
-  if (error || !claim) throw new Error("Could not reserve crew text.");
-  let response: Response;
-  try {
-    response = await fetch(
-      `https://api.twilio.com/2010-04-01/Accounts/${sid}/Messages.json`,
-      {
-        method: "POST",
-        headers: {
-          Authorization: "Basic " + btoa(`${sid}:${token}`),
-          "Content-Type": "application/x-www-form-urlencoded",
-        },
-        body: new URLSearchParams({ From: from, To: to, Body: body }),
-        signal: AbortSignal.timeout(20000),
-      },
-    );
-  } catch {
-    await db.from("crew_sms_log").update({ state: "unknown" }).eq(
-      "id",
-      claim.id,
-    );
-    throw new Error(
-      "Provider response was uncertain. Check the SMS log before trying another send.",
-    );
-  }
-  const result = await response.json().catch(() => null);
-  if (!response.ok || !result?.sid) {
-    await db.from("crew_sms_log").update({
-      state: response.status >= 500 || response.ok ? "unknown" : "failed",
-    }).eq("id", claim.id);
-    throw new Error(
-      "Crew text was not confirmed. Check the SMS log and provider before retrying.",
-    );
-  }
-  const sent_at = new Date().toISOString();
-  const saved = await db.from("crew_sms_log").update({
-    state: "sent",
-    sent_at,
-    provider_sid: result.sid,
-  }).eq("id", claim.id).select("id").single();
-  if (saved.error) {
-    throw new Error(
-      "Text accepted, but logging failed. Check the provider before sending again.",
-    );
-  }
-  return sent_at;
-}
-```
-
-### Full shared message builders
-
-`supabase/functions/_shared/crew-message.ts`
-
-```typescript
-export type CrewJob = {
-  id: string;
-  kind: string;
-  status: string;
-  crew_lead_id: string | null;
-  customer_name: string;
-  visit_date: string;
-  visit_time: string;
-  address: string | null;
-  access_notes: string | null;
-  items: unknown;
-  sub_service?: string;
-  division?: string;
-  crew_notified_at?: string | null;
-};
-const clean = (s: unknown) =>
-  typeof s === "string" ? s.replace(/\s+/g, " ").trim() : "";
-export function service(job: CrewJob) {
-  const items = Array.isArray(job.items) ? job.items : [job.items];
-  const item = items.find((i) =>
-    i && typeof i === "object" && clean(i.svcName || i.name) &&
-    !["Travel fee", "Admin price adjustment"].includes(
-      clean(i.svcName || i.name),
-    )
-  );
-  return clean(item?.svcName || item?.name) || clean(job.sub_service) ||
-    clean(job.division) || "Service";
-}
-export function dayDate(date: string) {
-  return new Date(date + "T12:00:00Z").toLocaleDateString("en-CA", {
-    weekday: "long",
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    timeZone: "UTC",
-  });
-}
-export function crewMessage(job: CrewJob) {
-  const names = clean(job.customer_name).split(" ");
-  const customer = names[0] +
-    (names.length > 1 ? " " + names[names.length - 1][0] : "");
-  return `LIVO job: ${service(job)}, ${dayDate(job.visit_date)}, ${
-    clean(job.visit_time)
-  }. ${
-    clean(job.address) || "Address not provided"
-  }. Customer: ${customer}. Access: ${
-    clean(job.access_notes) || "None"
-  }. Reply OK to confirm.`;
-}
-export function vancouverParts(now = new Date()) {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "America/Vancouver",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(now);
-  const get = (key: string) => parts.find((p) => p.type === key)!.value;
-  return {
-    date: `${get("year")}-${get("month")}-${get("day")}`,
-    hour: Number(get("hour")),
-  };
-}
-export function nextDate(date: string) {
-  const d = new Date(date + "T12:00:00Z");
-  d.setUTCDate(d.getUTCDate() + 1);
-  return d.toISOString().slice(0, 10);
-}
-export function area(address: string | null) {
-  const cities = [
-    "Port Coquitlam",
-    "Coquitlam",
-    "Port Moody",
-    "Burnaby",
-    "New Westminster",
-    "Maple Ridge",
-    "Pitt Meadows",
-    "North Vancouver",
-    "West Vancouver",
-    "Vancouver",
-    "Surrey",
-    "Richmond",
-    "Delta",
-    "Langley",
-    "Abbotsford",
-    "Mission",
-    "White Rock",
-    "Tsawwassen",
-    "Chilliwack",
-    "Bowen Island",
-    "Lions Bay",
-    "Anmore",
-    "Belcarra",
-  ];
-  return cities.sort((a, b) => b.length - a.length).find((city) =>
-    new RegExp(`(?:^|[,\\s])${city}(?:$|[,\\s])`, "i").test(address || "")
-  ) || "Area not provided";
-}
-export function nightlyMessage(date: string, jobs: CrewJob[]) {
-  const order = [
-    "Morning",
-    "Early Turnover",
-    "Standard Turnover",
-    "Midday",
-    "Late Turnover",
-    "Afternoon",
-    "Agree a visit time",
-  ];
-  return `LIVO jobs for ${dayDate(date)}:\n` +
-    [...jobs].sort((a, b) =>
-      order.indexOf(a.visit_time) - order.indexOf(b.visit_time) ||
-      a.id.localeCompare(b.id)
-    ).map((j) => `${clean(j.visit_time)} · ${service(j)} · ${area(j.address)}`)
-      .join("\n");
-}
+```sql
+-- REVIEW ONLY. Admin-side team/session model. Public browser/Edge source unchanged.
+begin;
+alter table public.bookings add column team_id uuid references public.teams(id);
+alter table public.bookings add column session text check(session in ('Morning','Midday','Afternoon','Evening'));
+alter table public.bookings add column admin_service_id text references public.admin_services(id);
+alter table public.bookings add constraint booking_daily_team foreign key(visit_date,team_id)
+ references public.daily_teams(date,team_id) deferrable initially deferred;
+alter table public.bookings add constraint assigned_team_needs_session check(team_id is null or session is not null);
+create function private.window_session(window_name text) returns text
+language sql immutable set search_path='' as $$
+ select case window_name when 'Morning' then 'Morning' when 'Midday' then 'Midday'
+ when 'Afternoon' then 'Afternoon' when 'Evening' then 'Evening'
+ when 'Early Turnover' then 'Morning' when 'Standard Turnover' then 'Midday'
+ when 'Late Turnover' then 'Afternoon' else null end
+$$;
+revoke all on function private.window_session(text) from public;
+update public.bookings set session=private.window_session(visit_time);
+update public.bookings b set admin_service_id=s.id from public.admin_services s
+ where b.division=s.division and b.sub_service=s.slug;
+create table public.session_blocks (
+ date date not null,scope text not null,team_id uuid,session text not null
+ check(session in ('Morning','Midday','Afternoon','Evening')),
+ blocked boolean not null default true,internal_note text not null default '' check(length(internal_note)<=50000),
+ primary key(date,scope,session),
+ check((team_id is null and scope='all') or (team_id is not null and scope=team_id::text)),
+ foreign key(date,team_id) references public.daily_teams(date,team_id) on delete cascade
+);
+-- Existing named-window blocks become global session blocks. Colliding turnover
+-- blocks merge safely; notes are retained. No people/teams are invented.
+insert into public.session_blocks(date,scope,team_id,session,blocked,internal_note)
+ select date,'all',null,private.window_session(time_window),bool_or(blocked),
+ coalesce(string_agg(distinct nullif(internal_note,''),E'\n') filter(where internal_note<>''),'')
+ from public.slot_rules where private.window_session(time_window) is not null
+ group by date,private.window_session(time_window)
+ having bool_or(blocked) or bool_or(internal_note<>'');
+insert into public.session_blocks(date,scope,team_id,session,blocked)
+ select date,'all',null,'Evening',true from public.slot_rules
+ group by date having count(distinct time_window)=7 and bool_and(blocked);
+alter table public.session_blocks enable row level security;
+revoke all on public.session_blocks from anon,authenticated;
+grant select,insert,update,delete on public.session_blocks to authenticated;
+grant all on public.session_blocks to service_role;
+create policy admin_session_blocks on public.session_blocks for all to authenticated
+ using((select auth.jwt()->'app_metadata'->>'role')='admin') with check((select auth.jwt()->'app_metadata'->>'role')='admin');
+create trigger lock_session_blocks before insert or update or delete on public.session_blocks
+ for each statement execute function private.lock_schedule();
+create index bookings_team_session_idx on public.bookings(visit_date,team_id,session)
+ where kind='booking' and status<>'cancelled';
+create index daily_member_person_idx on public.daily_team_members(person_id,date);
+-- Resolver is conservative: ambiguous legacy jobs need an explicit admin service.
+create function private.job_service(b public.bookings) returns text
+language plpgsql stable security definer set search_path='' as $$
+declare result text; n integer;
+begin
+ if b.admin_service_id is not null then return b.admin_service_id; end if;
+ select id into result from public.admin_services where division=b.division and slug=b.sub_service;
+ if result is not null then return result; end if;
+ select count(*),min(s.id) into n,result from public.admin_services s where exists(
+  select 1 from jsonb_array_elements(case when jsonb_typeof(b.items)='array' then b.items else '[]'::jsonb end) i
+  where i->>'group'=s.name or i->>'svcName'=s.name);
+ if n=1 then return result; end if;
+ select count(*),min(s.id) into n,result from public.admin_services s where s.division=b.division or exists(
+  select 1 from jsonb_array_elements(case when jsonb_typeof(b.items)='array' then b.items else '[]'::jsonb end) i where i->>'svcName'=s.division_name);
+ return case when n=1 then result else null end;
+end $$;
+revoke all on function private.job_service(public.bookings) from public;
+-- Keep the old public window guard intact; only admin/team assignments use the
+-- new model. This is a new function definition, not an edit of historical SQL.
+create or replace function private.enforce_slot_capacity() returns trigger
+language plpgsql security definer set search_path='' as $$
+declare cap integer; is_blocked boolean;
+begin
+ if new.team_id is not null or (select auth.jwt()->'app_metadata'->>'role')='admin' then return new; end if;
+ if new.kind<>'booking' or new.status='cancelled' then return new; end if;
+ if TG_OP='UPDATE' then
+  if old.kind='booking' and old.status<>'cancelled' and old.visit_date=new.visit_date and old.visit_time=new.visit_time then return new; end if;
+ end if;
+ select coalesce(r.capacity,s.teams_available),coalesce(r.blocked,false) into cap,is_blocked
+ from public.slot_windows w cross join public.slot_settings s
+ left join public.slot_rules r on r.time_window=w.time_window and r.date=new.visit_date
+ where s.id=true and w.time_window=new.visit_time;
+ if cap is null or is_blocked or (select count(*) from public.bookings b where b.kind='booking' and b.status<>'cancelled'
+  and b.visit_date=new.visit_date and b.visit_time=new.visit_time and b.id<>new.id)>=cap then
+  raise exception using errcode='P0001',message='slot_unavailable'; end if;
+ return new;
+end $$;
+create function private.enforce_team_assignment() returns trigger
+language plpgsql security definer set search_path='' as $$
+declare lead uuid; cap integer; svc text; changed boolean:=true;
+begin
+ if TG_OP='INSERT' then
+  if new.session is null then new.session:=private.window_session(new.visit_time); end if;
+ else
+  if new.visit_time is distinct from old.visit_time and new.session is not distinct from old.session then
+   new.session:=private.window_session(new.visit_time); end if;
+  if new.session is distinct from old.session and new.scheduled_start_at is not distinct from old.scheduled_start_at then
+   new.scheduled_start_at:=null; end if;
+  changed:=new.team_id is distinct from old.team_id or new.session is distinct from old.session
+   or new.visit_date is distinct from old.visit_date or new.admin_service_id is distinct from old.admin_service_id
+   or new.division is distinct from old.division or new.sub_service is distinct from old.sub_service
+   or new.items is distinct from old.items or new.kind is distinct from old.kind
+   or old.status='cancelled' or (old.status='completed' and new.status<>'completed');
+ end if;
+ if new.kind<>'booking' or new.status='cancelled' or new.team_id is null then return new; end if;
+ select d.lead_id,t.max_jobs_per_session into lead,cap from public.daily_teams d join public.teams t on t.id=d.team_id
+ where d.date=new.visit_date and d.team_id=new.team_id;
+ if lead is not null then new.crew_lead_id:=lead; end if;
+ if not changed then return new; end if;
+ if new.session is null or cap is null then raise exception 'Choose a team and session for this date'; end if;
+ if not exists(select 1 from public.people p join public.daily_team_members m on m.person_id=p.id
+  where p.id=lead and p.active and p.role='Lead' and m.date=new.visit_date and m.team_id=new.team_id) then
+  raise exception 'This team needs an active Lead'; end if;
+ svc:=private.job_service(new);
+ if svc is null or not exists(select 1 from public.daily_team_members m join public.people p on p.id=m.person_id
+  join public.person_skills s on s.person_id=p.id where m.date=new.visit_date and m.team_id=new.team_id and p.active and s.service_id=svc) then
+  raise exception 'This team does not cover the service'; end if;
+ if exists(select 1 from public.session_blocks b where b.date=new.visit_date and b.session=new.session and b.blocked
+  and (b.team_id is null or b.team_id=new.team_id)) then raise exception 'This team session is blocked'; end if;
+ if (select count(*) from public.bookings b where b.kind='booking' and b.status<>'cancelled' and b.visit_date=new.visit_date
+  and b.team_id=new.team_id and b.session=new.session and b.id<>new.id)>=cap then raise exception 'This team session is full'; end if;
+ return new;
+end $$;
+revoke all on function private.enforce_team_assignment() from public;
+create trigger enforce_team_assignment before insert or update on public.bookings
+ for each row execute function private.enforce_team_assignment();
+-- Recheck pending/future assignments when a person/skill/team/lead changes. A
+-- member move cannot silently leave booked work without a qualified team.
+create function private.check_roster_integrity() returns trigger
+language plpgsql security definer set search_path='' as $$
+declare b public.bookings; lead uuid; cap integer; svc text;
+begin
+ for b in select * from public.bookings where kind='booking' and status not in ('cancelled','completed') and team_id is not null
+  and visit_date >= (now() at time zone 'America/Vancouver')::date loop
+  select d.lead_id,t.max_jobs_per_session into lead,cap from public.daily_teams d join public.teams t on t.id=d.team_id
+   where d.date=b.visit_date and d.team_id=b.team_id;
+  svc:=private.job_service(b);
+  if cap is null or not exists(select 1 from public.daily_team_members m join public.people p on p.id=m.person_id
+   where m.date=b.visit_date and m.team_id=b.team_id and p.id=lead and p.active and p.role='Lead')
+   or not exists(select 1 from public.daily_team_members m join public.people p on p.id=m.person_id join public.person_skills s on s.person_id=p.id
+    where m.date=b.visit_date and m.team_id=b.team_id and p.active and s.service_id=svc) then
+   raise exception 'Reassign booked jobs before changing this team, Lead or skill'; end if;
+  if (select count(*) from public.bookings j where j.kind='booking' and j.status<>'cancelled' and j.visit_date=b.visit_date
+   and j.team_id=b.team_id and j.session=b.session)>cap then raise exception 'Capacity cannot be less than already assigned jobs'; end if;
+ end loop;
+ return null;
+end $$;
+revoke all on function private.check_roster_integrity() from public;
+create constraint trigger roster_people_check after insert or update or delete on public.people deferrable initially deferred
+ for each row execute function private.check_roster_integrity();
+create constraint trigger roster_skills_check after insert or update or delete on public.person_skills deferrable initially deferred
+ for each row execute function private.check_roster_integrity();
+create constraint trigger roster_members_check after insert or update or delete on public.daily_team_members deferrable initially deferred
+ for each row execute function private.check_roster_integrity();
+create constraint trigger roster_daily_check after insert or update or delete on public.daily_teams deferrable initially deferred
+ for each row execute function private.check_roster_integrity();
+create constraint trigger roster_capacity_check after update on public.teams deferrable initially deferred
+ for each row execute function private.check_roster_integrity();
+create function private.sync_daily_crew_lead() returns trigger
+language plpgsql security definer set search_path='' as $$
+begin
+ if new.lead_id is distinct from old.lead_id and new.lead_id is not null then
+  update public.bookings set crew_lead_id=new.lead_id where visit_date=new.date and team_id=new.team_id;
+ end if; return new;
+end $$;
+revoke all on function private.sync_daily_crew_lead() from public;
+create trigger sync_daily_crew_lead after update on public.daily_teams for each row execute function private.sync_daily_crew_lead();
+create function public.admin_assign_job(p_booking uuid,p_team uuid,p_session text,p_service text default null)
+returns void language plpgsql security invoker set search_path='' as $$
+begin
+ if (select auth.jwt()->'app_metadata'->>'role') is distinct from 'admin' then
+  raise exception using errcode='42501',message='Admin session required'; end if;
+ perform pg_catalog.pg_advisory_xact_lock(7420162);
+ update public.bookings set team_id=p_team,session=p_session,admin_service_id=coalesce(p_service,admin_service_id)
+ where id=p_booking and kind='booking' and status<>'cancelled';
+ if not found then raise exception 'Active booking not found'; end if;
+end $$;
+create function public.admin_remove_daily_team(p_date date,p_team uuid)
+returns void language plpgsql security invoker set search_path='' as $$
+begin
+ if (select auth.jwt()->'app_metadata'->>'role') is distinct from 'admin' then
+  raise exception using errcode='42501',message='Admin session required'; end if;
+ perform pg_catalog.pg_advisory_xact_lock(7420162);
+ if exists(select 1 from public.bookings where visit_date=p_date and team_id=p_team) then
+  raise exception 'Unassign this day''s jobs before removing the team'; end if;
+ delete from public.daily_teams where date=p_date and team_id=p_team;
+end $$;
+create function public.admin_set_session_blocks(p_date date,p_team uuid,p_sessions text[],p_blocked boolean,p_note text default null)
+returns void language plpgsql security invoker set search_path='' as $$
+begin
+ if (select auth.jwt()->'app_metadata'->>'role') is distinct from 'admin' then
+  raise exception using errcode='42501',message='Admin session required'; end if;
+ if p_sessions is null or cardinality(p_sessions) not between 1 and 4 then raise exception 'Choose one to four sessions'; end if;
+ perform pg_catalog.pg_advisory_xact_lock(7420162);
+ insert into public.session_blocks(date,scope,team_id,session,blocked,internal_note)
+ select p_date,coalesce(p_team::text,'all'),p_team,s,p_blocked,coalesce(p_note,'') from (select distinct unnest(p_sessions) s) sessions
+ on conflict(date,scope,session) do update set blocked=excluded.blocked,internal_note=coalesce(p_note,public.session_blocks.internal_note);
+end $$;
+revoke all on function public.admin_assign_job(uuid,uuid,text,text),public.admin_remove_daily_team(date,uuid),
+ public.admin_set_session_blocks(date,uuid,text[],boolean,text) from public;
+grant execute on function public.admin_assign_job(uuid,uuid,text,text),public.admin_remove_daily_team(date,uuid),
+ public.admin_set_session_blocks(date,uuid,text[],boolean,text) to authenticated;
+commit;
 ```

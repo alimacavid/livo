@@ -7,13 +7,14 @@ const destinations = [
  {label:'Bookings',icon:'calendar',href:'/admin/bookings',active:page.startsWith('booking')},
  {label:'Schedule',icon:'clock',href:'/admin/schedule',active:page==='schedule'},
  {label:'Customers (CRM)',icon:'users',href:'/admin/customers',active:page.startsWith('customer')},
- {label:'Team',icon:'team',href:'/admin/team',active:page==='team'},
+ {label:'People',icon:'person',href:'/admin/people',active:page==='people'||page==='team'},
+ {label:'Team-up',icon:'users',href:'/admin/team-up',active:page==='team-up'},
  {label:'Services & Prices',icon:'tag',divider:true},
  {label:'Messages',icon:'message'}, {label:'Reports',icon:'chart'}, {label:'Settings',icon:'settings'},
 ];
 ---
 <aside class="top sidebar" aria-label="Admin sidebar">
- <a class="brand" href="/admin" aria-label="LIVO Admin"><img src={logoWhite.src} width="130" height="56" alt="LIVO"/><span>Property Services</span></a>
+ <a class="brand" href="/admin" aria-label="LIVO Admin"><img src={logoWhite.src} width="120" height="52" alt="LIVO"/><span>Property Services</span></a>
  <nav aria-label="Admin navigation">{destinations.map(item=><div class:list={{'nav-divider':item.divider}}>{item.href?<a data-nav href={item.href} aria-current={item.active?'page':undefined}><Fragment set:html={icon(item.icon)}/><span>{item.label}</span></a>:<button disabled class="nav-soon"><Fragment set:html={icon(item.icon)}/><span>{item.label}</span><small>Soon</small></button>}</div>)}</nav>
  <div class="sidebar-account"><span class="avatar">AJ</span><div><strong>Ali Javid</strong><span>Owner</span></div></div><button id="logout" hidden type="button">Log out</button>
 </aside>
@@ -22,5 +23,5 @@ const destinations = [
  <a data-nav href="/admin/bookings" aria-current={page.startsWith('booking')?'page':undefined}><Fragment set:html={icon('calendar')}/><span>Bookings</span></a>
  <a data-nav href="/admin/schedule" aria-current={page==='schedule'?'page':undefined}><Fragment set:html={icon('clock')}/><span>Schedule</span></a>
  <a data-nav href="/admin/customers" aria-current={page.startsWith('customer')?'page':undefined}><Fragment set:html={icon('person')}/><span>Customers</span></a>
- <details class="mobile-more"><summary><Fragment set:html={icon('menu')}/><span>More</span></summary><div class="more-panel"><strong>Ali Javid · Owner</strong><a data-nav href="/admin/team" aria-current={page==='team'?'page':undefined}>Team</a>{destinations.filter(d=>!d.href).map(d=><button disabled>{d.label}<small>Soon</small></button>)}<button type="button" data-signout>Log out</button></div></details>
+ <details class="mobile-more"><summary><Fragment set:html={icon('menu')}/><span>More</span></summary><div class="more-panel"><strong>Ali Javid · Owner</strong><a data-nav href="/admin/people" aria-current={page==='people'?'page':undefined}><Fragment set:html={icon('person')}/>People</a><a data-nav href="/admin/team-up" aria-current={page==='team-up'?'page':undefined}><Fragment set:html={icon('users')}/>Team-up</a>{destinations.filter(d=>!d.href).map(d=><button disabled>{d.label}<small>Soon</small></button>)}<button type="button" data-signout>Log out</button></div></details>
 </nav>
