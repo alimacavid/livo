@@ -385,6 +385,8 @@ export async function renderTeamUp() {
       teams = state.daily.filter((t) => t.date === chosenDate);
     skillCatalog = state.skills || [];
     const jobs = data.bookings.filter(b => b.visit_date === chosenDate && b.kind === "booking" && b.status !== "cancelled");
+    const nextJobsDate = data.bookings.filter(b => b.kind === 'booking' && b.status !== 'cancelled' && b.visit_date > chosenDate).map(b => b.visit_date).sort()[0];
+    const emptyDay = `<p class="empty-day-message">No jobs for this day</p><div class="empty-day-actions"><a class="button new-booking" href="${esc(adminHref('/admin/bookings/new?date='+encodeURIComponent(chosenDate)))}">+ New booking for this day</a><button type="button" id="next-jobs-day" ${nextJobsDate ? '' : 'disabled'}>Next day with jobs →</button></div>${nextJobsDate ? '' : '<p class="muted">No later jobs scheduled.</p>'}`;
     const planningJob = (b: Booking) => `<div class="planning-job-wrap"><button type="button" draggable="true" class="planning-job ${b.team_id ? "planning-assigned" : ""}" data-plan-job="${esc(b.id)}"><strong>${esc(service(serviceOf(b, ROSTER_SERVICES) || "")?.name || bookingServiceName(b))}</strong><span>${esc(sessionLabel(b))} · ${b.session_length ?? serviceLength(state, serviceOf(b, ROSTER_SERVICES))} session(s)</span><span>${esc(b.customer_name.trim().split(/\s+/)[0])} · ${esc(city(b.address) || "Area not provided")}</span></button>${!b.team_id && b.status !== "completed" ? `<button type="button" class="text-action auto-team-job" data-auto-team="${esc(b.id)}">Auto team-up<span class="sr-only"> for ${esc(b.customer_name.trim().split(/\s+/)[0])}</span></button>` : ""}</div>`;
     const available = state.people.filter((p) =>
       p.active &&
@@ -407,7 +409,7 @@ export async function renderTeamUp() {
     root().innerHTML =
       `<div class="roster-toolbar"><p>Plan today’s jobs and teams. Drag jobs or people, or tap to move.</p>${dateControls()}<button id="copy-teams" ${
         teams.length ? 'disabled title="Choose an empty day to copy teams"' : ""
-      }>Copy yesterday's teams</button><button id="service-needs-settings">Service needs</button><button class="new-booking" id="add-team">+ Add team</button></div><div class="planning-board"><section class="planning-jobs panel"><h2>Jobs for ${nice(chosenDate)}</h2><h3>Unassigned</h3>${jobs.filter(b => !b.team_id).map(planningJob).join("") || `<p class="muted">No unassigned jobs.</p>`}${teams.map(t => `<h3>${esc(t.name)}</h3>${jobs.filter(b => b.team_id === t.team_id).map(planningJob).join("") || `<p class="muted">No jobs assigned.</p>`}`).join("")}${jobs.filter(b => b.team_id && !teams.some(t => t.team_id === b.team_id)).length ? `<h3>Team not on this roster</h3>${jobs.filter(b => b.team_id && !teams.some(t => t.team_id === b.team_id)).map(planningJob).join("")}` : ""}</section><div class="team-up-board">${
+      }>Copy yesterday's teams</button><button id="service-needs-settings">Service needs</button><button class="new-booking" id="add-team">+ Add team</button></div><div class="planning-board"><section class="planning-jobs panel"><h2>Jobs for ${nice(chosenDate)}</h2>${jobs.length ? `<h3>Unassigned</h3>${jobs.filter(b => !b.team_id).map(planningJob).join("") || `<p class="muted">No unassigned jobs.</p>`}${teams.map(t => `<h3>${esc(t.name)}</h3>${jobs.filter(b => b.team_id === t.team_id).map(planningJob).join("") || `<p class="muted">No jobs assigned.</p>`}`).join("")}${jobs.filter(b => b.team_id && !teams.some(t => t.team_id === b.team_id)).length ? `<h3>Team not on this roster</h3>${jobs.filter(b => b.team_id && !teams.some(t => t.team_id === b.team_id)).map(planningJob).join("")}` : ""}` : emptyDay}</section><div class="team-up-board">${
         teams.map((t, i) => {
           const members = membersOf(state, t);
           return `<section class="daily-team team-tone-${
@@ -457,6 +459,8 @@ export async function renderTeamUp() {
     root().querySelectorAll<HTMLButtonElement>("[data-auto-team]").forEach(b => b.onclick = () => void jobTeamEditor(chosenDate,state,jobs.find(j => j.id === b.dataset.autoTeam),true));
     document.getElementById("service-needs-settings")!.onclick = () => serviceNeedsSettings(state);
     bindDate(renderTeamUp);
+    const nextJobsButton=root().querySelector<HTMLButtonElement>('#next-jobs-day');
+    if (nextJobsButton && nextJobsDate) nextJobsButton.onclick=()=>{chosenDate=nextJobsDate;void renderTeamUp();};
     document.getElementById("add-team")!.onclick = () =>
       teamEditor(chosenDate, state);
     document.getElementById("copy-teams")!.onclick = (e) =>

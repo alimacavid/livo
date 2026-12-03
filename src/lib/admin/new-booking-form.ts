@@ -28,6 +28,9 @@ export function renderNewBooking(
   const catalog = JSON.parse(
     document.getElementById("admin-service-catalog")!.textContent!,
   ) as AdminCatalog;
+  const requestedDate = new URLSearchParams(location.search).get('date') || '';
+  const parsedDate = new Date(requestedDate + 'T12:00:00Z');
+  const visitDate = /^\d{4}-\d{2}-\d{2}$/.test(requestedDate) && Number.isFinite(+parsedDate) && parsedDate.toISOString().slice(0,10) === requestedDate ? requestedDate : localParts().date;
   const customerPhone = new URLSearchParams(location.search).get("customer");
   const customer = customerPhone
     ? customerRows(data).find((c) => c.phone === phone(customerPhone))
@@ -50,7 +53,7 @@ export function renderNewBooking(
           )
           .join("")
       : ""
-  }</datalist><label class="field">Date<input name="visit_date" type="date" required value="${localParts().date}"/></label><label class="field">Time<input name="visit_time" required maxlength="80" list="admin-time-options" placeholder="Arrival window or 09:00"/></label><datalist id="admin-time-options"></datalist><p class="form-hint">Enter a 24-hour start time or choose the service’s arrival window. Times use Vancouver time.</p></section><section class="panel"><h2>Service & crew</h2><label class="field">Service<select name="service" id="new-service" required><option value="">Choose a service</option>${catalog.services.map((s) => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join("")}</select></label><label class="field">Service option<select name="tier" id="new-tier" required><option value="">Choose a service first</option></select></label><fieldset class="addon-fieldset"><legend>Add-ons</legend><div id="new-addons"><p class="muted">Choose a service to see available add-ons.</p></div></fieldset><label class="field">Total price (CAD)<input name="price" type="number" min="0" max="2147483647" step="1" required inputmode="numeric"/></label><p class="form-hint">Final whole-dollar total, including selected add-ons and travel. You can edit the suggested price.</p><p id="price-suggestion" class="form-hint" aria-live="polite"></p><label class="field">Crew lead<select name="crew"><option value="">Unassigned</option>${data.staff
+  }</datalist><label class="field">Date<input name="visit_date" type="date" required value="${visitDate}"/></label><label class="field">Time<input name="visit_time" required maxlength="80" list="admin-time-options" placeholder="Arrival window or 09:00"/></label><datalist id="admin-time-options"></datalist><p class="form-hint">Enter a 24-hour start time or choose the service’s arrival window. Times use Vancouver time.</p></section><section class="panel"><h2>Service & crew</h2><label class="field">Service<select name="service" id="new-service" required><option value="">Choose a service</option>${catalog.services.map((s) => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join("")}</select></label><label class="field">Service option<select name="tier" id="new-tier" required><option value="">Choose a service first</option></select></label><fieldset class="addon-fieldset"><legend>Add-ons</legend><div id="new-addons"><p class="muted">Choose a service to see available add-ons.</p></div></fieldset><label class="field">Total price (CAD)<input name="price" type="number" min="0" max="2147483647" step="1" required inputmode="numeric"/></label><p class="form-hint">Final whole-dollar total, including selected add-ons and travel. You can edit the suggested price.</p><p id="price-suggestion" class="form-hint" aria-live="polite"></p><label class="field">Crew lead<select name="crew"><option value="">Unassigned</option>${data.staff
     .filter((s) => s.active)
     .map(
       (s) =>

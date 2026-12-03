@@ -2513,3 +2513,5 @@ button.danger:disabled {
 .training-skill-row .training-date { margin:8px 0 0 28px; }
 .training-skill-row .training-date[hidden] { display:none; }
 .training-skill-row input[type=date] { max-width:100%; min-width:0; }
+.empty-day-actions { display:flex; flex-direction:column; gap:10px; margin:16px 0; }
+.empty-day-actions > * { width:100%; white-space:normal; text-align:center; }
