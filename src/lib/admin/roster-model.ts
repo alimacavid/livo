@@ -9,6 +9,7 @@ export type Service = {
   slug: string;
 };
 export type Skill = { id: string; name: string; services: string[] };
+export type ServiceNeeds = { crew_size: number; required_skills: string[]; equipment_notes: string };
 export type Person = {
   id: string;
   name: string;
@@ -49,6 +50,7 @@ export type Roster = {
   members: Member[];
   blocks: SessionBlock[];
   skills?: Skill[];
+  needs?: Record<string, ServiceNeeds>;
   service_lengths?: Record<string, number>;
 };
 export function mappedSession(window: string): Session | null {
@@ -129,6 +131,8 @@ export function assignmentReason(state: Roster, team: DailyTeam, session: Sessio
   if (!service) return "Review the booking service first.";
   if (!membersOf(state, team).some(p => p.id === team.lead_id && p.active && p.role === "Lead")) return "This team needs an active Lead.";
   if (!teamServices(state, team).includes(service)) return "This team does not have the skill for this service.";
+  const missing = missingNeeds(state, service, membersOf(state, team));
+  if (missing.length) return missing.join(' ');
   const length = serviceLength(state, service), start = SESSIONS.indexOf(session), span = SESSIONS.slice(start, start + length);
   if (start < 0 || span.length !== length) return "This job needs more consecutive sessions than remain today.";
   if (span.some(s => teamBlocked(state, team.date, team.team_id, s))) return "A required session is blocked.";
@@ -175,10 +179,39 @@ export function eligibleTeam(
     span = SESSIONS.slice(start, start + length);
   return !!service && !!lead && start >= 0 && span.length === length &&
     teamServices(state, team).includes(service) &&
+    missingNeeds(state, service, membersOf(state, team)).length === 0 &&
     span.every((s) =>
       !teamBlocked(state, team.date, team.team_id, s) &&
       teamJobs(jobs, team.date, team.team_id, s, except).length === 0
     );
+}
+export function needsOf(state: Roster, service: string | null): ServiceNeeds {
+  return (service && state.needs?.[service]) || {crew_size:1,required_skills:[],equipment_notes:''};
+}
+export function missingNeeds(state: Roster, service: string | null, people: Person[]) {
+  const needs = needsOf(state, service), active = people.filter(p => p.active), skills = new Set(active.flatMap(p => p.skills));
+  const missing: string[] = [];
+  if (active.length < needs.crew_size) missing.push(`${needs.crew_size-active.length} more ${needs.crew_size-active.length === 1 ? 'person' : 'people'} needed.`);
+  for (const id of needs.required_skills) if (!skills.has(id)) missing.push(`${state.skills?.find(s => s.id === id)?.name || id} missing.`);
+  if (!active.some(p => p.role === 'Lead')) missing.push('Active Lead missing.');
+  return missing;
+}
+// Exact skill-cover search, then fill the remaining minimum crew positions.
+// Suggestions never move a person out of another dated team or write data.
+export function autoTeam(state: Roster, date: string, service: string | null) {
+  const available = state.people.filter(p => p.active && !state.members.some(m => m.date === date && m.person_id === p.id)).sort((a,b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+  if (!service) return {people:[] as Person[],missing:['Review the booking service first.']};
+  const needs = needsOf(state, service), required = needs.required_skills;
+  const leadBit = 1n << BigInt(required.length), serviceBit = leadBit << 1n, full = (serviceBit << 1n)-1n;
+  const masks = available.map(p => required.reduce((mask,id,i) => p.skills.includes(id) ? mask | (1n << BigInt(i)) : mask, 0n) | (p.role === 'Lead' ? leadBit : 0n) | (p.skills.some(id => state.skills ? state.skills.find(s => s.id === id)?.services.includes(service) : id === service) ? serviceBit : 0n));
+  const choices = new Map<bigint, number[]>([[0n,[]]]);
+  available.forEach((_,i) => { for (const [mask,selected] of [...choices]) { const next=mask | masks[i], previous=choices.get(next); if (!previous || previous.length > selected.length+1) choices.set(next,[...selected,i]); } });
+  const found=choices.get(full);
+  const selected = found ? found.map(i => available[i]) : [...available];
+  for (const p of available) if (selected.length < needs.crew_size && !selected.includes(p)) selected.push(p);
+  const missing = missingNeeds(state, service, selected);
+  if (!available.some(p => p.skills.some(id => state.skills ? state.skills.find(s => s.id === id)?.services.includes(service) : id === service))) missing.push('Service coverage missing.');
+  return {people:selected,missing};
 }
 export function daysWorked(state: Roster, person: string, today: string) {
   return new Set(

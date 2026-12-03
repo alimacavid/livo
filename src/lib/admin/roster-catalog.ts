@@ -1,5 +1,5 @@
 import { DIVISIONS } from "../../data/services";
-import { type Service, SESSIONS } from "./roster-model";
+import { type Service, type ServiceNeeds, SESSIONS } from "./roster-model";
 export const ROSTER_SERVICES: Service[] = DIVISIONS.flatMap((d) =>
   d.subs.filter((s) => !s.draft).map((s) => ({
     id: `${d.id}/${s.slug}`,
@@ -19,6 +19,12 @@ export const DEFAULT_SKILLS = [
   { id: 'driver', name: 'Driver', divisions: [] },
 ].map(s => ({ id: s.id, name: s.name, services: ROSTER_SERVICES.filter(v => s.divisions.includes(v.division)).map(v => v.id) }));
 // Admin operating sessions. Public catalogue hours are intentionally untouched.
+export const DEFAULT_NEEDS: Record<string, ServiceNeeds> = Object.fromEntries(ROSTER_SERVICES.map(s => {
+  const skill = DEFAULT_SKILLS.find(k => k.services.includes(s.id))!;
+  return [s.id, {crew_size: s.division === 'detail-cleaning' ? 1 : ['move-cleaning','construction-cleaning'].includes(s.division) ? 3 : 2,
+    required_skills: [skill.id, ...(s.division === 'junk-removal' ? ['driver'] : [])],
+    equipment_notes: s.division === 'junk-removal' ? 'Sprinter' : ['detail-cleaning','restaurant-kitchen-cleaning'].includes(s.division) ? 'Steamer' : 'Minivan'}];
+}));
 export const SESSION_HOURS = {
   Morning: "8:00–10:30 am",
   Midday: "11:00 am–2:00 pm",

@@ -1,5 +1,7 @@
 import { adminHref, load } from "./data";
 import {
+  saveServiceNeeds,
+  createJobTeam,
   saveSkill,
   saveTeamPlan,
   assignJob,
@@ -20,6 +22,9 @@ import {
   daysWorked,
   eligibleTeam,
   assignmentReason,
+  autoTeam,
+  needsOf,
+  missingNeeds,
   teamServices,
   type Skill,
   lunchLabel,
@@ -309,6 +314,7 @@ function editPerson(existing?: Person) {
   };
 }
 function teamEditor(date: string, state: Roster, existing?: DailyTeam) {
+  if (!existing) { void jobTeamEditor(date, state); return; }
   const teamId = existing?.team_id || crypto.randomUUID();
   const el = panel(
     existing ? "Edit team" : "Add team",
@@ -372,7 +378,7 @@ export async function renderTeamUp() {
       teams = state.daily.filter((t) => t.date === chosenDate);
     skillCatalog = state.skills || [];
     const jobs = data.bookings.filter(b => b.visit_date === chosenDate && b.kind === "booking" && b.status !== "cancelled");
-    const planningJob = (b: Booking) => `<button type="button" draggable="true" class="planning-job ${b.team_id ? "planning-assigned" : ""}" data-plan-job="${esc(b.id)}"><strong>${esc(service(serviceOf(b, ROSTER_SERVICES) || "")?.name || bookingServiceName(b))}</strong><span>${esc(sessionLabel(b))} · ${b.session_length ?? serviceLength(state, serviceOf(b, ROSTER_SERVICES))} session(s)</span><span>${esc(b.customer_name.trim().split(/\s+/)[0])} · ${esc(city(b.address) || "Area not provided")}</span></button>`;
+    const planningJob = (b: Booking) => `<div class="planning-job-wrap"><button type="button" draggable="true" class="planning-job ${b.team_id ? "planning-assigned" : ""}" data-plan-job="${esc(b.id)}"><strong>${esc(service(serviceOf(b, ROSTER_SERVICES) || "")?.name || bookingServiceName(b))}</strong><span>${esc(sessionLabel(b))} · ${b.session_length ?? serviceLength(state, serviceOf(b, ROSTER_SERVICES))} session(s)</span><span>${esc(b.customer_name.trim().split(/\s+/)[0])} · ${esc(city(b.address) || "Area not provided")}</span></button>${!b.team_id && b.status !== "completed" ? `<button type="button" class="text-action auto-team-job" data-auto-team="${esc(b.id)}">Auto team-up<span class="sr-only"> for ${esc(b.customer_name.trim().split(/\s+/)[0])}</span></button>` : ""}</div>`;
     const available = state.people.filter((p) =>
       p.active &&
       !state.members.some((m) => m.date === chosenDate && m.person_id === p.id)
@@ -394,7 +400,7 @@ export async function renderTeamUp() {
     root().innerHTML =
       `<div class="roster-toolbar"><p>Plan today’s jobs and teams. Drag jobs or people, or tap to move.</p>${dateControls()}<button id="copy-teams" ${
         teams.length ? 'disabled title="Choose an empty day to copy teams"' : ""
-      }>Copy yesterday's teams</button><button class="new-booking" id="add-team">+ Add team</button></div><div class="planning-board"><section class="planning-jobs panel"><h2>Jobs for ${nice(chosenDate)}</h2><h3>Unassigned</h3>${jobs.filter(b => !b.team_id).map(planningJob).join("") || `<p class="muted">No unassigned jobs.</p>`}${teams.map(t => `<h3>${esc(t.name)}</h3>${jobs.filter(b => b.team_id === t.team_id).map(planningJob).join("") || `<p class="muted">No jobs assigned.</p>`}`).join("")}${jobs.filter(b => b.team_id && !teams.some(t => t.team_id === b.team_id)).length ? `<h3>Team not on this roster</h3>${jobs.filter(b => b.team_id && !teams.some(t => t.team_id === b.team_id)).map(planningJob).join("")}` : ""}</section><div class="team-up-board">${
+      }>Copy yesterday's teams</button><button id="service-needs-settings">Service needs</button><button class="new-booking" id="add-team">+ Add team</button></div><div class="planning-board"><section class="planning-jobs panel"><h2>Jobs for ${nice(chosenDate)}</h2><h3>Unassigned</h3>${jobs.filter(b => !b.team_id).map(planningJob).join("") || `<p class="muted">No unassigned jobs.</p>`}${teams.map(t => `<h3>${esc(t.name)}</h3>${jobs.filter(b => b.team_id === t.team_id).map(planningJob).join("") || `<p class="muted">No jobs assigned.</p>`}`).join("")}${jobs.filter(b => b.team_id && !teams.some(t => t.team_id === b.team_id)).length ? `<h3>Team not on this roster</h3>${jobs.filter(b => b.team_id && !teams.some(t => t.team_id === b.team_id)).map(planningJob).join("")}` : ""}</section><div class="team-up-board">${
         teams.map((t, i) => {
           const members = membersOf(state, t);
           return `<section class="daily-team team-tone-${
@@ -416,7 +422,7 @@ export async function renderTeamUp() {
               }>${esc(p.name)}</option>`
             ).join("")
           }</select></label><h3 class="eyebrow">Can do today</h3><div class="skill-list">${
-            teamServices(state, t).map(id => `<span class="skill service-${esc(service(id)?.division || "other")}">${esc(service(id)?.name || id)}</span>`).join("") ||
+            teamServices(state, t).filter(id => missingNeeds(state, id, members).length === 0).map(id => `<span class="skill service-${esc(service(id)?.division || "other")}">${esc(service(id)?.name || id)}</span>`).join("") ||
             '<span class="muted">Add people with verified skills</span>'
           }</div><div class="team-meta"><span>${
             data.bookings.filter((b) =>
@@ -438,9 +444,11 @@ export async function renderTeamUp() {
         ) || "None"
       }</p></section></div><p class="roster-help">Teams are saved per date. Copy yesterday onto an empty day; jobs and session blocks are not copied.</p>`;
     root().querySelectorAll<HTMLButtonElement>("[data-plan-job]").forEach(b => {
-      b.onclick = () => void assignmentPanel(jobs.find(j => j.id === b.dataset.planJob)!);
+      b.onclick = () => { const job=jobs.find(j => j.id === b.dataset.planJob)!; if (!job.team_id && job.status !== "completed") void jobTeamEditor(chosenDate,state,job); else void assignmentPanel(job); };
       b.ondragstart = e => { e.dataTransfer?.setData("application/x-livo-job", b.dataset.planJob!); if (e.dataTransfer) e.dataTransfer.effectAllowed = "move"; };
     });
+    root().querySelectorAll<HTMLButtonElement>("[data-auto-team]").forEach(b => b.onclick = () => void jobTeamEditor(chosenDate,state,jobs.find(j => j.id === b.dataset.autoTeam),true));
+    document.getElementById("service-needs-settings")!.onclick = () => serviceNeedsSettings(state);
     bindDate(renderTeamUp);
     document.getElementById("add-team")!.onclick = () =>
       teamEditor(chosenDate, state);
@@ -1069,4 +1077,42 @@ function skillSettings(state: Roster) {
   };
   el.querySelectorAll<HTMLButtonElement>('[data-edit-skill]').forEach(b => b.onclick = () => edit(state.skills?.find(s => s.id === b.dataset.editSkill)));
   el.querySelector<HTMLButtonElement>('[data-add-skill]')!.onclick = () => edit();
+}
+
+function serviceNeedsSettings(state: Roster) {
+  const el = panel('Service needs', `<form><label class="field">Service<select name="service">${ROSTER_SERVICES.map(s => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('')}</select></label><label class="field">Minimum crew size<input name="crew" type="number" min="1" max="50" required/></label><fieldset class="skill-checkboxes"><legend>Required skills (all must be covered)</legend>${(state.skills || []).map(s => `<label class="check"><input name="required" type="checkbox" value="${esc(s.id)}"/>${esc(s.name)}</label>`).join('')}</fieldset><label class="field">Vehicle / equipment notes<textarea name="notes" maxlength="2000"></textarea></label><p class="muted">Notes guide planning; equipment availability is checked by the admin. Changing needs is refused if it would invalidate future assigned jobs.</p><button class="primary">Save service needs</button></form>`);
+  const form=el.querySelector('form')!, service=form.elements.namedItem('service') as HTMLSelectElement;
+  const fill=()=>{const needs=needsOf(state,service.value); (form.elements.namedItem('crew') as HTMLInputElement).value=String(needs.crew_size);(form.elements.namedItem('notes') as HTMLTextAreaElement).value=needs.equipment_notes;form.querySelectorAll<HTMLInputElement>('[name=required]').forEach(c=>c.checked=needs.required_skills.includes(c.value));};
+  service.onchange=fill;fill();
+  form.onsubmit=e=>{e.preventDefault();void run(form,async()=>{const f=new FormData(form);await saveServiceNeeds(service.value,{crew_size:Number(f.get('crew')),required_skills:f.getAll('required').map(String),equipment_notes:String(f.get('notes'))});el.close();await renderTeamUp();});};
+}
+async function jobTeamEditor(date: string, state: Roster, preferred?: Booking, automatic=false) {
+  try {
+    const data=await load(), jobs=data.bookings.filter(b=>b.visit_date===date && b.kind==='booking' && !['cancelled','completed'].includes(b.status) && !b.team_id);
+    const available=state.people.filter(p=>p.active && !state.members.some(m=>m.date===date && m.person_id===p.id));
+    const el=panel('Team for a job',`<form><label class="field">For job<select name="job" required><option value="">Choose an unassigned job</option>${jobs.map(b=>`<option value="${esc(b.id)}" ${preferred?.id===b.id?'selected':''}>${esc(sessionLabel(b))} · ${esc(service(serviceOf(b,ROSTER_SERVICES)||'')?.name || bookingServiceName(b))} · ${esc(b.customer_name.trim().split(/\s+/)[0])}</option>`).join('')}</select></label>${!jobs.length?'<p>No unassigned jobs for this date.</p>':''}<div class="job-needs" aria-live="polite"></div><button type="button" data-auto-pick>Auto team-up</button><p class="auto-team-status" role="status"></p><label class="field">Team name<input name="name" required maxlength="80"/></label><label class="field">Vehicle<input name="vehicle" maxlength="120"/></label><label class="field">Starting session<select name="session" required><option value="">Pick a session</option>${SESSIONS.map(s=>`<option value="${s}">${s} · ${SESSION_HOURS[s]}</option>`).join('')}</select></label><fieldset class="team-members"><legend>Available people for ${esc(nice(date))}</legend>${available.map(p=>`<label class="member-choice"><input type="checkbox" name="members" value="${esc(p.id)}"/>${avatar(p,true)}<span>${esc(p.name)}${p.role==='Lead'?' · Lead':''}<small>${p.skills.map(id=>esc(state.skills?.find(s=>s.id===id)?.name || id)).join(' · ') || 'No verified skills'}</small></span></label>`).join('') || '<p>No active people outside teams for this date.</p>'}</fieldset><label class="field">Lead<select name="lead" required><option value="">Choose lead</option></select></label><p class="muted">The team and job assignment save together. Review the suggestion before saving.</p><button class="primary" data-save-job-team>Create team & assign job</button></form>`);
+    const form=el.querySelector('form')!, jobSelect=form.elements.namedItem('job') as HTMLSelectElement, session=form.elements.namedItem('session') as HTMLSelectElement, lead=form.elements.namedItem('lead') as HTMLSelectElement;
+    const current=()=>jobs.find(b=>b.id===jobSelect.value);
+    const selected=()=>available.filter(p=>new FormData(form).getAll('members').includes(p.id));
+    const refresh=()=>{
+      const job=current(), svc=job?serviceOf(job,ROSTER_SERVICES):null, people=selected(), previous=lead.value;
+      lead.innerHTML='<option value="">Choose lead</option>'+people.filter(p=>p.role==='Lead').map(p=>`<option value="${esc(p.id)}" ${p.id===previous?'selected':''}>${esc(p.name)}</option>`).join('');
+      const needs=needsOf(state,svc), tags=new Set(people.flatMap(p=>p.skills)), shortage=Math.max(0,needs.crew_size-people.length), hasLead=people.some(p=>p.id===lead.value && p.role==='Lead');
+      const length=serviceLength(state,svc);
+      for(const option of [...session.options]) if(option.value) option.disabled=SESSIONS.indexOf(option.value as Session)+length>3 || SESSIONS.slice(SESSIONS.indexOf(option.value as Session),SESSIONS.indexOf(option.value as Session)+length).some(s=>state.blocks.some(b=>b.date===date && b.team_id===null && b.session===s && b.blocked));
+      if(session.selectedOptions[0]?.disabled)session.value='';
+      form.querySelector('.job-needs')!.innerHTML=!job?'<p>Choose a job to see its needs.</p>':!svc?'<p class="error">Review this booking’s service before creating a team.</p>':`<h3>Job needs</h3><p>${esc(service(svc)?.name)} · ${length} session(s) · ${esc(city(job.address)||'Area not provided')}</p><ul><li>${shortage?'✗ '+shortage+' more '+(shortage===1?'person':'people')+' needed':'✓ Crew size met'} (${people.length} / ${needs.crew_size})</li>${needs.required_skills.map(id=>`<li>${tags.has(id)?'✓':'✗'} ${esc(state.skills?.find(s=>s.id===id)?.name||id)} ${tags.has(id)?'met':'missing'}</li>`).join('')}<li>${hasLead?'✓ Active Lead selected':'✗ Active Lead must be selected'}</li></ul><p><strong>Vehicle / equipment:</strong> ${esc(needs.equipment_notes||'No notes')} <small>(admin check)</small></p>`;
+      const serviceCovered=!!svc && people.some(p=>p.skills.some(id=>state.skills?.find(s=>s.id===id)?.services.includes(svc)));
+      if(job && svc && !serviceCovered) form.querySelector('.job-needs')!.insertAdjacentHTML('beforeend','<p>✗ Service coverage missing</p>');
+      (form.querySelector('[data-auto-pick]') as HTMLButtonElement).disabled=!svc;
+      (form.querySelector('[data-save-job-team]') as HTMLButtonElement).disabled=!svc || missingNeeds(state,svc,people).length>0 || !hasLead || !session.value || !serviceCovered;
+    };
+    const pick=()=>{const job=current(),svc=job?serviceOf(job,ROSTER_SERVICES):null,result=autoTeam(state,date,svc);form.querySelectorAll<HTMLInputElement>('[name=members]').forEach(c=>c.checked=result.people.some(p=>p.id===c.value));refresh();lead.value=result.people.find(p=>p.role==='Lead')?.id||'';refresh();form.querySelector('.auto-team-status')!.textContent=result.missing.length?'Cannot meet this job’s needs: '+result.missing.join(' '):'Suggested crew ready. Review members, Lead, vehicle and session before saving.';};
+    const changeJob=()=>{const job=current(),svc=job?serviceOf(job,ROSTER_SERVICES):null; (form.elements.namedItem('name') as HTMLInputElement).value=job?'Team for '+job.customer_name.trim().split(/\s+/)[0]:'';(form.elements.namedItem('vehicle') as HTMLInputElement).value=['Minivan','Sprinter'].includes(needsOf(state,svc).equipment_notes)?needsOf(state,svc).equipment_notes:''; session.value=job?sessionOf(job)||'':'';form.querySelector('.auto-team-status')!.textContent='';refresh();};
+    jobSelect.onchange=changeJob;session.onchange=refresh;lead.onchange=refresh;
+    form.querySelectorAll<HTMLInputElement>('[name=members]').forEach(c=>c.onchange=()=>{form.querySelector('.auto-team-status')!.textContent='';refresh();});
+    form.querySelector<HTMLButtonElement>('[data-auto-pick]')!.onclick=pick;
+    changeJob();if(automatic)pick();
+    form.onsubmit=e=>{e.preventDefault();void run(form,async()=>{const job=current();if(!job)throw new Error('Pick an unassigned job.');const f=new FormData(form);await createJobTeam(job,session.value as Session,String(f.get('name')),String(f.get('vehicle')),f.getAll('members').map(String),lead.value);el.close();await renderTeamUp();});};
+  }catch(e){fail(e);}
 }

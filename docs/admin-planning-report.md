@@ -1,3 +1,5 @@
+Latest update: [Service needs and job-first team-up](admin-service-needs-report.md).
+
 # Admin planning board and grouped skills
 
 Branch: `admin-phase2`. No merge. No SQL applied or Edge Functions deployed.

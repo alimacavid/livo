@@ -1,3 +1,5 @@
+Latest update: [Service needs and job-first team-up](admin-service-needs-report.md).
+
 Latest update: [Grouped skills, planning board and admin sign-in routing](admin-planning-report.md).
 
 # LIVO Admin Phase 2 — final three-session scheduling

@@ -2498,3 +2498,10 @@ button.danger:disabled {
 .assignment-reasons { font-size:13px; }
 @media(max-width:1150px) { .planning-board { grid-template-columns:minmax(210px,.8fr) minmax(280px,1.2fr); } .planning-board > .not-in-team { grid-column:2; } }
 @media(max-width:900px) { .planning-board { grid-template-columns:minmax(0,1fr); } .planning-board > .not-in-team { grid-column:auto; } }
+.job-needs { margin:14px 0; padding:14px; border:1px solid var(--line); border-radius:12px; background:#f7f5fa; }
+.job-needs h3 { margin:0 0 8px; }
+.job-needs ul { padding-left:20px; line-height:1.8; }
+.auto-team-status { color:var(--purple); }
+.planning-job-wrap { margin:8px 0 14px; border:1px solid var(--line); border-radius:12px; overflow:hidden; }
+.planning-job-wrap .planning-job { margin:0; border-radius:0; border:0; border-left:4px solid var(--purple); align-items:flex-start; }
+.planning-job-wrap .auto-team-job { width:100%; min-height:44px; padding:8px 12px; text-align:left; border-top:1px solid var(--line); border-radius:0; }

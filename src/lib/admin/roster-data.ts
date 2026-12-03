@@ -1,7 +1,9 @@
 import { db, demo, guard, load, updateBooking } from "./data";
-import { DEFAULT_SKILLS, ROSTER_SERVICES } from "./roster-catalog";
+import { DEFAULT_NEEDS, DEFAULT_SKILLS, ROSTER_SERVICES } from "./roster-catalog";
 import {
   type DailyTeam,
+  type ServiceNeeds,
+  missingNeeds,
   datePlus,
   eligibleTeam,
   mappedSession,
@@ -38,6 +40,7 @@ export async function loadRoster(): Promise<Roster> {
     if (saved) {
       const state = JSON.parse(saved) as Roster;
       if (!state.skills) { state.skills = structuredClone(DEFAULT_SKILLS); state.people.forEach(p => p.skills = [...new Set(p.skills.map(id => DEFAULT_SKILLS.find(s => s.services.includes(id))?.id || id))]); }
+      state.needs ||= structuredClone(DEFAULT_NEEDS);
       state.service_lengths ||= {};
       state.blocks = state.blocks.filter((b) =>
         ["Morning", "Midday", "Afternoon"].includes(b.session)
@@ -83,12 +86,13 @@ export async function loadRoster(): Promise<Roster> {
       blocks,
       service_lengths: {},
       skills: structuredClone(DEFAULT_SKILLS),
+      needs: structuredClone(DEFAULT_NEEDS),
     };
     saveDemo(state);
     return state;
   }
   if (!(await guard())) throw new Error("Admin session required.");
-  const [people, skills, teams, daily, members, blocks, services, catalog, coverage] =
+  const [people, skills, teams, daily, members, blocks, services, catalog, coverage, needs, required] =
     await Promise.all([
       rows("people", "id"),
       rows("person_skill_tags", "person_id,skill_id"),
@@ -99,6 +103,8 @@ export async function loadRoster(): Promise<Roster> {
       rows("admin_services", "id"),
       rows("admin_skills", "id"),
       rows("skill_services", "skill_id,service_id"),
+      rows("service_needs", "service_id"),
+      rows("service_required_skills", "service_id,skill_id"),
     ]);
   // Private bucket; short-lived URLs are minted only with the admin JWT.
   const photos = people.filter((p) => p.photo_path);
@@ -125,6 +131,7 @@ export async function loadRoster(): Promise<Roster> {
     daily,
     members,
     blocks,
+    needs: Object.fromEntries(needs.map(n => [n.service_id, {...n, required_skills: required.filter(s => s.service_id === n.service_id).map(s => s.skill_id)}])),
     skills: catalog.map(s => ({ ...s, services: coverage.filter(c => c.skill_id === s.id).map(c => c.service_id) })),
     service_lengths: Object.fromEntries(
       services.map((s) => [s.id, s.session_length]),
@@ -536,4 +543,32 @@ export async function saveTeamPlan(date: string, team: string, name: string, veh
   state.teams = [...state.teams.filter(t => t.id !== team), {id:team,name:name.trim(),vehicle,max_sessions_per_day:3}];
   const data = await load(); validateDemo(state, data.bookings); saveDemo(state);
   for (const b of data.bookings.filter(b => b.visit_date === date && b.team_id === team)) await updateBooking(b.id, {crew_lead_id:lead});
+}
+
+export async function saveServiceNeeds(service: string, needs: ServiceNeeds) {
+  if (!Number.isInteger(needs.crew_size) || needs.crew_size < 1 || needs.crew_size > 50) throw new Error('Crew size must be 1–50.');
+  if (!demo) return rpc('admin_save_service_needs', {p_service:service,p_crew:needs.crew_size,p_skills:needs.required_skills,p_notes:needs.equipment_notes});
+  const state = await loadRoster(); state.needs = {...state.needs,[service]:needs};
+  validateDemo(state,(await load()).bookings); saveDemo(state);
+}
+export async function createJobTeam(job: Booking, session: Session, name: string, vehicle: string, members: string[], lead: string) {
+  const state = await loadRoster(), service = serviceOf(job,ROSTER_SERVICES);
+  if (!service) throw new Error('Review the booking service before building its team.');
+  if (!name.trim()) throw new Error('Enter a team name.');
+  const selected = state.people.filter(p => members.includes(p.id) && p.active);
+  if (selected.length !== new Set(members).size || members.some(id => state.members.some(m => m.date === job.visit_date && m.person_id === id))) throw new Error('Choose active people who are not already in a team for this date.');
+  const missing = missingNeeds(state,service,selected);
+  if (missing.length) throw new Error(missing.join(' '));
+  if (!selected.some(p => p.id === lead && p.role === 'Lead')) throw new Error('Pick an active Lead from the selected members.');
+  const team = crypto.randomUUID(), daily = {date:job.visit_date,team_id:team,name,vehicle,lead_id:lead,lunch_start:'12:00'};
+  const candidate = {...state, daily:[...state.daily,daily],members:[...state.members,...members.map(person_id => ({date:job.visit_date,team_id:team,person_id}))]};
+  const data = await load(), current = data.bookings.find(b => b.id === job.id);
+  if (!current || current.team_id || ['cancelled','completed'].includes(current.status) || current.kind !== 'booking' || current.visit_date !== job.visit_date) throw new Error('This job changed. Reload the planning board.');
+  if (!eligibleTeam(candidate,daily,session,service,data.bookings,job.id)) throw new Error('Choose a qualified team and enough unblocked consecutive sessions.');
+  if (!demo) return rpc('admin_create_job_team', {p_booking:job.id,p_date:job.visit_date,p_session:session,p_service:service,p_name:name.trim(),p_vehicle:vehicle,p_members:members,p_lead:lead});
+  candidate.teams = [...candidate.teams,{id:team,name,vehicle,max_sessions_per_day:3}];
+  // Validate everything before either demo state is saved.
+  validateDemo(candidate,[...data.bookings.filter(b => b.id !== job.id),{...job,team_id:team,session,session_length:serviceLength(state,service),admin_service_id:service}]);
+  saveDemo(candidate);
+  await updateBooking(job.id,{team_id:team,session,session_length:serviceLength(state,service),admin_service_id:service,crew_lead_id:lead,...(sessionOf(job)!==session?{scheduled_start_at:null}:{})});
 }
