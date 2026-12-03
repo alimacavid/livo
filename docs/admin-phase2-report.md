@@ -1,3 +1,5 @@
+Latest update: [Admin address autocomplete](admin-address-report.md).
+
 Latest update: [People skill training dates](admin-training-dates-report.md).
 
 Latest update: [Service needs and job-first team-up](admin-service-needs-report.md).

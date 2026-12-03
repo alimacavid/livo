@@ -51,6 +51,8 @@ export type Booking = {
   customer_phone: string;
   customer_email: string;
   address?: string | null;
+  city?: string | null;
+  postal_code?: string | null;
   visit_date: string;
   visit_time: string;
   items: {
@@ -276,13 +278,20 @@ export function travel(address?: string | null) {
   const c = city(address);
   return !c ? null : NO_FEE_CITIES.includes(c) ? 0 : 35;
 }
+export function cityTravelFee(value?: string | null) {
+  const name=value?.trim();
+  return !name ? null : NO_FEE_CITIES.some(c=>c.toLowerCase()===name.toLowerCase()) ? 0 : 35;
+}
+export function bookingTravel(b: Booking) {
+  return b.city?.trim() ? cityTravelFee(b.city) : travel(b.address);
+}
 export function priceBreakdown(b: Booking) {
   const items = bookingItems(b.items);
   const hasTravel = items.some((i) => /^travel fee$/i.test(i.svcName));
   const hasDiscount = items.some((i) =>
     /discount/i.test(i.svcName + " " + i.group),
   );
-  const fee = hasTravel ? 0 : b.kind === "booking" ? travel(b.address) : null;
+  const fee = hasTravel ? 0 : b.kind === "booking" ? bookingTravel(b) : null;
   const itemsTotal = items.reduce(
     (sum, i) => sum + (Number.isFinite(i.price) ? i.price : 0),
     0,

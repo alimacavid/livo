@@ -85,6 +85,15 @@ test("catalogue suggestion responds to add-ons and fee city without overriding f
     200,
   );
 });
+
+test('structured city is saved and controls travel instead of address parsing',()=>{
+ const row=buildNewBooking({...input,address:'123 Unparsed Street',city:'Victoria',postal_code:'v8w 1p6'},catalog,context);
+ assert.equal(row.city,'Victoria');assert.equal(row.postal_code,'V8W 1P6');assert.equal(row.items.find(i=>i.svcName==='Travel fee')?.price,35);
+ const free=buildNewBooking({...input,address:'123 Street, Vancouver',city:'burnaby'},catalog,context);
+ assert(!free.items.some(i=>i.svcName==='Travel fee'));
+ assert.equal(suggestedPrice(catalog.services[0],'small',{},'123 Street, Vancouver',35,'Burnaby'),200);
+ assert.throws(()=>buildNewBooking({...input,city:''},catalog,context),/city/);
+});
 test("invalid contacts, dates, service, price, quantities and inactive crew cannot be submitted", () => {
   for (const patch of [
     { name: "" },

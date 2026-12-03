@@ -21,7 +21,7 @@ import {
   money,
   phone,
   city,
-  travel,
+  bookingTravel,
   localParts,
   lateMinutes,
   timeKnown,
@@ -153,7 +153,7 @@ function service(b: Booking) {
 function job(b: Booking, index = 1) {
   const lead = data.staff.find((s) => s.id === b.crew_lead_id),
     late = lateMinutes(b),
-    fee = travel(b.address);
+    fee = bookingTravel(b);
   const start = bookingStartTime(b);
   const time = bookingWindow(b) === "Evening (old)" ? "Evening (old)" : start
     ? new Intl.DateTimeFormat("en-CA", {
@@ -172,7 +172,7 @@ function job(b: Booking, index = 1) {
         : division.includes("detail")
           ? "sparkles"
           : "broom";
-  return `<article class="job" role="row" data-booking-id="${esc(b.id)}"><div class="job-number" role="cell"><span>${index}</span></div><div class="service" role="cell"><span class="service-glyph">${icon(glyph)}</span><div>${link(detailPath(b), esc(service(b)), "job-title")}<div class="chips">${fee === 35 ? '<span class="chip travel-chip">+$35 travel</span>' : fee === null && b.address?.trim() ? '<span class="chip gray">Check city</span>' : ""}${b.kind === "quote" ? '<span class="chip gray">Quote request</span>' : ""}</div></div></div><div class="job-customer" role="cell"><span>${esc(b.customer_name)}</span><small>${esc(b.address?.trim() ? city(b.address) || "Unknown area" : "No address")}</small></div><div class="timing" role="cell"><strong>${esc(time)}</strong><small class="job-date">${esc(b.visit_date)}</small>${!timeKnown(b) ? '<span class="chip amber">Time needed</span>' : ""}</div><div class="crew" role="cell"><div class="crew-line">${icon("person", "crew-person")}<span class="crew-label">Crew:</span><span class="${lead ? "" : "unassigned"}">${esc(lead?.name || (b.crew_lead_id ? "Unknown crew" : "Unassigned"))}</span>${lead ? `<a class="call" href="tel:${esc(phone(lead.phone))}" aria-label="Call ${esc(lead.name)}">${icon("phone")}</a>` : ""}</div>${late ? `<span class="late-tag">${icon("alert")}${late} min late</span>` : ""}</div><div class="job-status" role="cell">${chip(b)}</div><div class="amount" role="cell"><strong>${b.kind === "quote" ? "Quote" : money(b.total)}</strong><span class="chip payment-chip ${b.is_paid === true ? "green" : b.is_paid === false ? "red" : "gray"}">${b.is_paid === true ? "Paid" : b.is_paid === false ? "Unpaid" : "Unknown"}</span></div><div class="job-menu" role="cell"><details><summary aria-label="Booking options for ${esc(b.customer_name)}">${icon("more")}</summary><div>${link(detailPath(b), "Open booking")}${b.status !== "cancelled" ? `<button type="button" class="cancel-menu" data-cancel-booking="${esc(b.id)}">Cancel</button>` : document.querySelector('[data-tab="cancelled"][aria-pressed="true"]') ? `<button type="button" class="cancel-menu" data-delete-booking="${esc(b.id)}">Delete permanently</button>` : ""}</div></details></div></article>`;
+  return `<article class="job" role="row" data-booking-id="${esc(b.id)}"><div class="job-number" role="cell"><span>${index}</span></div><div class="service" role="cell"><span class="service-glyph">${icon(glyph)}</span><div>${link(detailPath(b), esc(service(b)), "job-title")}<div class="chips">${fee === 35 ? '<span class="chip travel-chip">+$35 travel</span>' : fee === null && b.address?.trim() ? '<span class="chip gray">Check city</span>' : ""}${b.kind === "quote" ? '<span class="chip gray">Quote request</span>' : ""}</div></div></div><div class="job-customer" role="cell"><span>${esc(b.customer_name)}</span><small>${esc(b.address?.trim() ? b.city || city(b.address) || "Unknown area" : "No address")}</small></div><div class="timing" role="cell"><strong>${esc(time)}</strong><small class="job-date">${esc(b.visit_date)}</small>${!timeKnown(b) ? '<span class="chip amber">Time needed</span>' : ""}</div><div class="crew" role="cell"><div class="crew-line">${icon("person", "crew-person")}<span class="crew-label">Crew:</span><span class="${lead ? "" : "unassigned"}">${esc(lead?.name || (b.crew_lead_id ? "Unknown crew" : "Unassigned"))}</span>${lead ? `<a class="call" href="tel:${esc(phone(lead.phone))}" aria-label="Call ${esc(lead.name)}">${icon("phone")}</a>` : ""}</div>${late ? `<span class="late-tag">${icon("alert")}${late} min late</span>` : ""}</div><div class="job-status" role="cell">${chip(b)}</div><div class="amount" role="cell"><strong>${b.kind === "quote" ? "Quote" : money(b.total)}</strong><span class="chip payment-chip ${b.is_paid === true ? "green" : b.is_paid === false ? "red" : "gray"}">${b.is_paid === true ? "Paid" : b.is_paid === false ? "Unpaid" : "Unknown"}</span></div><div class="job-menu" role="cell"><details><summary aria-label="Booking options for ${esc(b.customer_name)}">${icon("more")}</summary><div>${link(detailPath(b), "Open booking")}${b.status !== "cancelled" ? `<button type="button" class="cancel-menu" data-cancel-booking="${esc(b.id)}">Cancel</button>` : document.querySelector('[data-tab="cancelled"][aria-pressed="true"]') ? `<button type="button" class="cancel-menu" data-delete-booking="${esc(b.id)}">Delete permanently</button>` : ""}</div></details></div></article>`;
 }
 function renderJob(b: Booking, index: number) {
   try {

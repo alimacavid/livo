@@ -2515,3 +2515,10 @@ button.danger:disabled {
 .training-skill-row input[type=date] { max-width:100%; min-width:0; }
 .empty-day-actions { display:flex; flex-direction:column; gap:10px; margin:16px 0; }
 .empty-day-actions > * { width:100%; white-space:normal; text-align:center; }
+.admin-address-field { position:relative; }
+.address-suggestions { position:absolute; top:100%; left:0; right:0; z-index:50; background:#fff; border:1px solid var(--line); border-radius:12px; box-shadow:0 8px 20px #2521321a; padding:4px; }
+.address-suggestions[hidden] { display:none; }
+.address-suggestions ul { list-style:none; margin:0; padding:0; }
+.address-suggestions [role=option] { min-height:44px; padding:12px; cursor:pointer; overflow-wrap:anywhere; }
+.address-suggestions [role=option]:hover,.address-suggestions [aria-selected=true] { background:#eee7f5; color:var(--purple); }
+.address-suggestions > img { display:block; margin:8px 10px; width:120px; height:14px; }

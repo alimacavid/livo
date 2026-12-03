@@ -1,4 +1,4 @@
-import { phone, city, travel, type Booking } from "./model.ts";
+import { phone, city, travel, cityTravelFee, type Booking } from "./model.ts";
 
 export type AdminService = {
   id: string;
@@ -22,6 +22,8 @@ export type NewBookingInput = {
   phone: string;
   email: string;
   address: string;
+  city?: string;
+  postal_code?: string;
   service: string;
   tier: string;
   addons: Record<string, number>;
@@ -37,6 +39,8 @@ export type NewBookingPayload = Pick<
   | "customer_phone"
   | "customer_email"
   | "address"
+  | "city"
+  | "postal_code"
   | "division"
   | "sub_service"
   | "tier"
@@ -61,6 +65,7 @@ export function suggestedPrice(
   quantities: Record<string, number>,
   address: string,
   travelFee: number,
+  cityName?: string,
 ) {
   const tier = service.tiers.find((t) => t.id === tierId);
   if (!tier || tier.price === null) return null;
@@ -70,7 +75,7 @@ export function suggestedPrice(
       (sum, a) => sum + a.price * (quantities[a.id] || 0),
       0,
     ) +
-    (travel(address) === 35 ? travelFee : 0)
+    ((cityName !== undefined ? cityTravelFee(cityName) : travel(address)) === 35 ? travelFee : 0)
   );
 }
 
@@ -102,6 +107,9 @@ export function buildNewBooking(
     throw new Error("Enter a valid email address or leave it blank.");
   if (!address || address.length > 300)
     throw new Error("Enter an address (up to 300 characters).");
+  const cityName=input.city?.trim() ?? city(address), postalCode=input.postal_code?.trim().toUpperCase() || "";
+  if ((input.city !== undefined && !cityName) || cityName.length>120) throw new Error("Enter the city (up to 120 characters).");
+  if (postalCode.length>20) throw new Error("Keep the postal code under 20 characters.");
   const service = catalog.services.find((s) => s.id === input.service),
     tier = service?.tiers.find((t) => t.id === input.tier);
   if (!service || !tier)
@@ -158,10 +166,10 @@ export function buildNewBooking(
       freq: "One-Time",
       price: a.price * input.addons[a.id],
     }));
-  if (travel(address) === 35)
+  if (cityTravelFee(cityName) === 35)
     extras.push({
       svcName: "Travel fee",
-      group: city(address),
+      group: cityName,
       price: catalog.travelFee,
     });
   const extrasTotal = extras.reduce((sum, i) => sum + i.price, 0);
@@ -183,6 +191,8 @@ export function buildNewBooking(
     customer_phone: normalized,
     customer_email: email,
     address,
+    city: cityName || null,
+    postal_code: postalCode || null,
     division: service.division,
     sub_service: service.sub_service,
     tier: tier.id,
