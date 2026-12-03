@@ -4,9 +4,9 @@ Branch: `admin-phase2`. Push authorized; no merge, SQL application or function d
 
 ## Changes
 
-Service needs is a small settings dialog on Team-up. Each published service has an editable minimum crew size, required skills (including Driver), and vehicle/equipment notes. Defaults are seeded per service identity, including all Junk, Post-construction, and Office/Strata variants:
+Service needs is a small settings dialog on Team-up. Each published service has an editable recommended crew size, required skills (including Driver), and vehicle/equipment notes. Defaults are seeded per service identity, including all Junk, Post-construction, and Office/Strata variants:
 
-| Service group | Minimum crew | Required skills | Vehicle/equipment notes |
+| Service group | Recommended crew | Required skills | Vehicle/equipment notes |
 | --- | --- | --- | --- |
 | Standard House Cleaning | 2 | House cleaning | Minivan |
 | Move-In/Move-Out | 3 | House cleaning | Minivan |
@@ -17,11 +17,11 @@ Service needs is a small settings dialog on Team-up. Each published service has 
 | Restaurant & Kitchen | 2 | Restaurant & kitchen | Steamer |
 | Office & Strata | 2 | Office & strata cleaning | Minivan |
 
-Add team starts with For job, listing the chosen date's unassigned, non-cancelled, non-completed bookings. Clicking an unassigned job opens the same dialog with that job selected. Assigned cards keep their assignment chooser. Needs update as members are ticked, with explicit met/missing text for crew size, every required skill, service coverage and chosen active Lead. Vehicle/equipment notes guide the admin; the application does not claim to know equipment availability. Starting sessions respect service length and all-team blocks. The admin reviews vehicle and session before saving.
+Add team starts with For job, listing the chosen date's unassigned, non-cancelled, non-completed bookings. Clicking an unassigned job opens the same dialog with that job selected. Assigned cards keep their assignment chooser. Needs update as members are ticked, with a recommendation for crew shortages and explicit met/missing text for every required skill, service coverage and chosen active Lead. Vehicle/equipment notes guide the admin; the application does not claim to know equipment availability. Starting sessions respect service length and all-team blocks. The admin reviews vehicle and session before saving.
 
-Auto team-up is available on each unassigned job and inside the dialog. It selects active people not already in any team for that date, finds a combination covering every required skill, service coverage and Lead, then fills the minimum crew. It handles cases where a greedy selection would miss a valid combination. Suggestions are editable and cause no writes. Missing counts, named skills and Lead are reported explicitly; saving remains disabled until needs are met.
+Auto team-up is available on each unassigned job and inside the dialog. It selects active people not already in any team for that date, finds a combination covering every required skill, service coverage and Lead, then fills the recommended crew. It handles cases where a greedy selection would miss a valid combination. Suggestions are editable and cause no writes. Crew shortages are advisory and display “X more person/people recommended”. Required skills, service coverage and active Lead remain hard requirements. When a qualified crew is below the recommendation, the submit button becomes “Assign anyway”. Existing-team assignment uses the same warning and button, and drag assignment opens that chooser for understaffed teams rather than assigning silently.
 
-New database RPC saves the team, members, Lead and assignment in one transaction under the existing schedule lock. A stale job, newly rostered member, missing need, block or overlap fails the transaction. Existing database assignment/span/Lead checks remain in place. New triggers enforce minimum crew and all required skills on assignments and affected future roster/settings edits. Cancelled, completed and retired Evening jobs remain exempt. Seeded defaults do not rewrite or reassign existing jobs. Existing teams' Can do today now respects needs as well as service coverage.
+New database RPC saves the team, members, Lead and assignment in one transaction under the existing schedule lock. A stale job, newly rostered member, missing need, block or overlap fails the transaction. Existing database assignment/span/Lead checks remain in place. New triggers enforce all required skills on assignments and affected future roster/settings edits. Cancelled, completed and retired Evening jobs remain exempt. Seeded defaults do not rewrite or reassign existing jobs. Existing teams' Can do today respects required skills as well as service coverage; crew size is advisory.
 
 ## Files changed
 
@@ -42,15 +42,19 @@ Public booking files, service prices/catalogue, admin navigation and Edge Functi
 ## Validation
 
 - Production build passed (32 pages).
-- 19 roster, automatic-team and auth-routing unit tests passed.
-- Built-site fixture browser checks passed at 1280 and 390 px: settings/defaults, job-first creation, all met/missing needs, editing suggestions, unavailable people, missing Driver/Lead/counts, session selection/blocks and saved team/job/crew-lead consistency.
+- 20 roster, automatic-team and auth-routing unit tests passed.
+- Built-site fixture browser checks passed at 1280 and 390 px: settings/defaults, job-first creation, all met/missing needs, editing suggestions, successful understaffed creation and existing-team assignment via Assign anyway, unavailable people, missing Driver/Lead/counts, session selection/blocks and saved team/job/crew-lead consistency.
 - Schedule, People, booking controls, multi-session cards and lunch regression suite passed at both sizes; 31 index routes returned 200.
 - Changed screens/dialogs: zero axe WCAG 2.2 AA violations and no horizontal overflow. Development-toolbar overlap in an early scan was eliminated by checking the production build, where that toolbar is absent.
 - Migration reviewed for admin-only RLS/grants, serialized writes, atomic creation and deferred checks. SQL was not applied or executed; live database runtime validation is pending this new migration.
 
 The live-data preview needs this new migration before loading service-needs data. Earlier migrations must not be reapplied.
 
-## Full new SQL (not applied)
+## Crew-size warning revision
+
+The existing, unapplied migration was edited in place. `private.assert_service_needs` no longer reads or compares crew counts and raises only for required skill gaps. `private.check_affected_service_needs` calls that skill-only assertion, so roster and settings edits never fail due to headcount. Default crew numbers are retained as recommendations. No extra migration was added.
+
+## Full updated SQL (not applied)
 
 ```sql
 -- REVIEW ONLY. Do not apply in this task.
@@ -94,15 +98,11 @@ create trigger lock_required_skills before insert or update or delete on public.
  for each statement execute function private.lock_schedule();
 create function private.assert_service_needs(b public.bookings) returns void
  language plpgsql security definer set search_path='' as $$
-declare svc text; required integer; actual integer; missing text;
+declare svc text; missing text;
 begin
  if b.kind<>'booking' or b.status in ('cancelled','completed') or b.team_id is null or b.session is null or b.session='Evening' then return; end if;
  svc:=private.job_service(b);
- select n.crew_size into required from public.service_needs n where n.service_id=svc;
- if required is null then raise exception 'Review the service needs before assigning this job'; end if;
- select count(*) into actual from public.daily_team_members m join public.people p on p.id=m.person_id
- where m.date=b.visit_date and m.team_id=b.team_id and p.active;
- if actual<required then raise exception '% more person(s) needed for %',required-actual,svc; end if;
+ -- Crew size is advisory. Only required skill gaps raise errors here.
  select string_agg(s.name,', ' order by s.name) into missing from public.service_required_skills r
  join public.admin_skills s on s.id=r.skill_id where r.service_id=svc and not exists
  (select 1 from public.daily_team_members m join public.people p on p.id=m.person_id

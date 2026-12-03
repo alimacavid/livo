@@ -188,10 +188,14 @@ export function eligibleTeam(
 export function needsOf(state: Roster, service: string | null): ServiceNeeds {
   return (service && state.needs?.[service]) || {crew_size:1,required_skills:[],equipment_notes:''};
 }
+export function crewWarning(state: Roster, service: string | null, people: Person[]) {
+  const shortage = Math.max(0, needsOf(state, service).crew_size - people.filter(p => p.active).length);
+  return shortage ? `${shortage} more ${shortage === 1 ? 'person' : 'people'} recommended` : '';
+}
 export function missingNeeds(state: Roster, service: string | null, people: Person[]) {
   const needs = needsOf(state, service), active = people.filter(p => p.active), skills = new Set(active.flatMap(p => p.skills));
   const missing: string[] = [];
-  if (active.length < needs.crew_size) missing.push(`${needs.crew_size-active.length} more ${needs.crew_size-active.length === 1 ? 'person' : 'people'} needed.`);
+
   for (const id of needs.required_skills) if (!skills.has(id)) missing.push(`${state.skills?.find(s => s.id === id)?.name || id} missing.`);
   if (!active.some(p => p.role === 'Lead')) missing.push('Active Lead missing.');
   return missing;
@@ -200,7 +204,7 @@ export function missingNeeds(state: Roster, service: string | null, people: Pers
 // Suggestions never move a person out of another dated team or write data.
 export function autoTeam(state: Roster, date: string, service: string | null) {
   const available = state.people.filter(p => p.active && !state.members.some(m => m.date === date && m.person_id === p.id)).sort((a,b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
-  if (!service) return {people:[] as Person[],missing:['Review the booking service first.']};
+  if (!service) return {people:[] as Person[],missing:['Review the booking service first.'],warning:''};
   const needs = needsOf(state, service), required = needs.required_skills;
   const leadBit = 1n << BigInt(required.length), serviceBit = leadBit << 1n, full = (serviceBit << 1n)-1n;
   const masks = available.map(p => required.reduce((mask,id,i) => p.skills.includes(id) ? mask | (1n << BigInt(i)) : mask, 0n) | (p.role === 'Lead' ? leadBit : 0n) | (p.skills.some(id => state.skills ? state.skills.find(s => s.id === id)?.services.includes(service) : id === service) ? serviceBit : 0n));
@@ -211,7 +215,7 @@ export function autoTeam(state: Roster, date: string, service: string | null) {
   for (const p of available) if (selected.length < needs.crew_size && !selected.includes(p)) selected.push(p);
   const missing = missingNeeds(state, service, selected);
   if (!available.some(p => p.skills.some(id => state.skills ? state.skills.find(s => s.id === id)?.services.includes(service) : id === service))) missing.push('Service coverage missing.');
-  return {people:selected,missing};
+  return {people:selected,missing,warning:crewWarning(state,service,selected)};
 }
 export function daysWorked(state: Roster, person: string, today: string) {
   return new Set(

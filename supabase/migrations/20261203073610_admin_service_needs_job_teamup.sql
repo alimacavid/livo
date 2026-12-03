@@ -39,15 +39,11 @@ create trigger lock_required_skills before insert or update or delete on public.
  for each statement execute function private.lock_schedule();
 create function private.assert_service_needs(b public.bookings) returns void
  language plpgsql security definer set search_path='' as $$
-declare svc text; required integer; actual integer; missing text;
+declare svc text; missing text;
 begin
  if b.kind<>'booking' or b.status in ('cancelled','completed') or b.team_id is null or b.session is null or b.session='Evening' then return; end if;
  svc:=private.job_service(b);
- select n.crew_size into required from public.service_needs n where n.service_id=svc;
- if required is null then raise exception 'Review the service needs before assigning this job'; end if;
- select count(*) into actual from public.daily_team_members m join public.people p on p.id=m.person_id
- where m.date=b.visit_date and m.team_id=b.team_id and p.active;
- if actual<required then raise exception '% more person(s) needed for %',required-actual,svc; end if;
+ -- Crew size is advisory. Only required skill gaps raise errors here.
  select string_agg(s.name,', ' order by s.name) into missing from public.service_required_skills r
  join public.admin_skills s on s.id=r.skill_id where r.service_id=svc and not exists
  (select 1 from public.daily_team_members m join public.people p on p.id=m.person_id

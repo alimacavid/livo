@@ -25,6 +25,7 @@ import {
   autoTeam,
   needsOf,
   missingNeeds,
+  crewWarning,
   teamServices,
   type Skill,
   lunchLabel,
@@ -532,6 +533,7 @@ export async function renderTeamUp() {
           if (!session) { void assignmentPanel(job, target.team_id); return; }
           const why = assignmentReason(state, target, session, svc, data.bookings, job.id);
           if (why) { feedback().textContent = why; feedback().className = "error"; return; }
+          if (crewWarning(state,svc,membersOf(state,target))) { void assignmentPanel(job,target.team_id,session); return; }
           void run(zone, async () => { await assignJob(job, target.team_id, session, svc); await renderTeamUp(); }); return;
         }
         const id = e.dataTransfer?.getData("text/plain");
@@ -991,12 +993,18 @@ async function assignmentPanel(
               s === (preferredSession || sessionOf(job)) ? "selected" : ""
             }>${s}</option>`
           ).join("")
-        }</select></label><p class="assignment-length muted"></p><label class="field">Team<select name="team"></select></label><div class="assignment-reasons" role="status"></div><p class="muted">Only qualified teams with an active Lead and capacity are offered. The crew lead follows the selected team's daily Lead.</p><button class="primary">Save assignment</button></form>`,
+        }</select></label><p class="assignment-length muted"></p><label class="field">Team<select name="team"></select></label><p class="assignment-crew-warning" role="status"></p><div class="assignment-reasons" role="status"></div><p class="muted">Only qualified teams with an active Lead and capacity are offered. The crew lead follows the selected team's daily Lead.</p><button class="primary">Save assignment</button></form>`,
       ),
       f = el.querySelector("form")!,
       team = f.elements.namedItem("team") as HTMLSelectElement,
       session = f.elements.namedItem("session") as HTMLSelectElement,
       svc = f.elements.namedItem("service") as HTMLSelectElement;
+    const refreshCrew = () => {
+      const selectedTeam=state.daily.find(t=>t.date===job.visit_date && t.team_id===team.value);
+      const warning=selectedTeam?crewWarning(state,svc.value,membersOf(state,selectedTeam)):'';
+      f.querySelector(".assignment-crew-warning")!.textContent=warning;
+      f.querySelector<HTMLButtonElement>("button.primary")!.textContent=warning?"Assign anyway":"Save assignment";
+    };
     const refresh = () => {
       const length = serviceLength(state, svc.value);
       for (const option of [...session.options]) {
@@ -1027,8 +1035,10 @@ async function assignmentPanel(
           }>${esc(t.name)} · ${esc(t.vehicle)}</option>`
         ).join("");
       team.disabled = !session.value;
+      refreshCrew();
       f.querySelector(".assignment-reasons")!.innerHTML = state.daily.filter(t => t.date === job.visit_date).map(t => { const why = session.value ? assignmentReason(state, t, session.value as Session, svc.value, data.bookings, job.id) : "Pick a session to check availability."; return why ? `<p><strong>${esc(t.name)}:</strong> ${esc(why)}</p>` : ""; }).join("");
     };
+    team.onchange = refreshCrew;
     session.onchange = refresh;
     svc.onchange = refresh;
     refresh();
@@ -1080,7 +1090,7 @@ function skillSettings(state: Roster) {
 }
 
 function serviceNeedsSettings(state: Roster) {
-  const el = panel('Service needs', `<form><label class="field">Service<select name="service">${ROSTER_SERVICES.map(s => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('')}</select></label><label class="field">Minimum crew size<input name="crew" type="number" min="1" max="50" required/></label><fieldset class="skill-checkboxes"><legend>Required skills (all must be covered)</legend>${(state.skills || []).map(s => `<label class="check"><input name="required" type="checkbox" value="${esc(s.id)}"/>${esc(s.name)}</label>`).join('')}</fieldset><label class="field">Vehicle / equipment notes<textarea name="notes" maxlength="2000"></textarea></label><p class="muted">Notes guide planning; equipment availability is checked by the admin. Changing needs is refused if it would invalidate future assigned jobs.</p><button class="primary">Save service needs</button></form>`);
+  const el = panel('Service needs', `<form><label class="field">Service<select name="service">${ROSTER_SERVICES.map(s => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('')}</select></label><label class="field">Recommended crew size<input name="crew" type="number" min="1" max="50" required/></label><fieldset class="skill-checkboxes"><legend>Required skills (all must be covered)</legend>${(state.skills || []).map(s => `<label class="check"><input name="required" type="checkbox" value="${esc(s.id)}"/>${esc(s.name)}</label>`).join('')}</fieldset><label class="field">Vehicle / equipment notes<textarea name="notes" maxlength="2000"></textarea></label><p class="muted">Notes guide planning; equipment availability is checked by the admin. Skill changes are refused if they would invalidate future assigned jobs. Crew size is advisory.</p><button class="primary">Save service needs</button></form>`);
   const form=el.querySelector('form')!, service=form.elements.namedItem('service') as HTMLSelectElement;
   const fill=()=>{const needs=needsOf(state,service.value); (form.elements.namedItem('crew') as HTMLInputElement).value=String(needs.crew_size);(form.elements.namedItem('notes') as HTMLTextAreaElement).value=needs.equipment_notes;form.querySelectorAll<HTMLInputElement>('[name=required]').forEach(c=>c.checked=needs.required_skills.includes(c.value));};
   service.onchange=fill;fill();
@@ -1101,13 +1111,14 @@ async function jobTeamEditor(date: string, state: Roster, preferred?: Booking, a
       const length=serviceLength(state,svc);
       for(const option of [...session.options]) if(option.value) option.disabled=SESSIONS.indexOf(option.value as Session)+length>3 || SESSIONS.slice(SESSIONS.indexOf(option.value as Session),SESSIONS.indexOf(option.value as Session)+length).some(s=>state.blocks.some(b=>b.date===date && b.team_id===null && b.session===s && b.blocked));
       if(session.selectedOptions[0]?.disabled)session.value='';
-      form.querySelector('.job-needs')!.innerHTML=!job?'<p>Choose a job to see its needs.</p>':!svc?'<p class="error">Review this booking’s service before creating a team.</p>':`<h3>Job needs</h3><p>${esc(service(svc)?.name)} · ${length} session(s) · ${esc(city(job.address)||'Area not provided')}</p><ul><li>${shortage?'✗ '+shortage+' more '+(shortage===1?'person':'people')+' needed':'✓ Crew size met'} (${people.length} / ${needs.crew_size})</li>${needs.required_skills.map(id=>`<li>${tags.has(id)?'✓':'✗'} ${esc(state.skills?.find(s=>s.id===id)?.name||id)} ${tags.has(id)?'met':'missing'}</li>`).join('')}<li>${hasLead?'✓ Active Lead selected':'✗ Active Lead must be selected'}</li></ul><p><strong>Vehicle / equipment:</strong> ${esc(needs.equipment_notes||'No notes')} <small>(admin check)</small></p>`;
+      form.querySelector('.job-needs')!.innerHTML=!job?'<p>Choose a job to see its needs.</p>':!svc?'<p class="error">Review this booking’s service before creating a team.</p>':`<h3>Job needs</h3><p>${esc(service(svc)?.name)} · ${length} session(s) · ${esc(city(job.address)||'Area not provided')}</p><ul><li>${shortage?'Warning: '+esc(crewWarning(state,svc,people)):'✓ Recommended crew size met'} (${people.length} / ${needs.crew_size})</li>${needs.required_skills.map(id=>`<li>${tags.has(id)?'✓':'✗'} ${esc(state.skills?.find(s=>s.id===id)?.name||id)} ${tags.has(id)?'met':'missing'}</li>`).join('')}<li>${hasLead?'✓ Active Lead selected':'✗ Active Lead must be selected'}</li></ul><p><strong>Vehicle / equipment:</strong> ${esc(needs.equipment_notes||'No notes')} <small>(admin check)</small></p>`;
       const serviceCovered=!!svc && people.some(p=>p.skills.some(id=>state.skills?.find(s=>s.id===id)?.services.includes(svc)));
       if(job && svc && !serviceCovered) form.querySelector('.job-needs')!.insertAdjacentHTML('beforeend','<p>✗ Service coverage missing</p>');
       (form.querySelector('[data-auto-pick]') as HTMLButtonElement).disabled=!svc;
+      (form.querySelector('[data-save-job-team]') as HTMLButtonElement).textContent=shortage?'Assign anyway':'Create team & assign job';
       (form.querySelector('[data-save-job-team]') as HTMLButtonElement).disabled=!svc || missingNeeds(state,svc,people).length>0 || !hasLead || !session.value || !serviceCovered;
     };
-    const pick=()=>{const job=current(),svc=job?serviceOf(job,ROSTER_SERVICES):null,result=autoTeam(state,date,svc);form.querySelectorAll<HTMLInputElement>('[name=members]').forEach(c=>c.checked=result.people.some(p=>p.id===c.value));refresh();lead.value=result.people.find(p=>p.role==='Lead')?.id||'';refresh();form.querySelector('.auto-team-status')!.textContent=result.missing.length?'Cannot meet this job’s needs: '+result.missing.join(' '):'Suggested crew ready. Review members, Lead, vehicle and session before saving.';};
+    const pick=()=>{const job=current(),svc=job?serviceOf(job,ROSTER_SERVICES):null,result=autoTeam(state,date,svc);form.querySelectorAll<HTMLInputElement>('[name=members]').forEach(c=>c.checked=result.people.some(p=>p.id===c.value));refresh();lead.value=result.people.find(p=>p.role==='Lead')?.id||'';refresh();form.querySelector('.auto-team-status')!.textContent=result.missing.length?'Cannot meet this job’s needs: '+result.missing.join(' ')+(result.warning?' '+result.warning+'.':''):result.warning?result.warning+'. Review the crew and choose Assign anyway to proceed.':'Suggested crew ready. Review members, Lead, vehicle and session before saving.';};
     const changeJob=()=>{const job=current(),svc=job?serviceOf(job,ROSTER_SERVICES):null; (form.elements.namedItem('name') as HTMLInputElement).value=job?'Team for '+job.customer_name.trim().split(/\s+/)[0]:'';(form.elements.namedItem('vehicle') as HTMLInputElement).value=['Minivan','Sprinter'].includes(needsOf(state,svc).equipment_notes)?needsOf(state,svc).equipment_notes:''; session.value=job?sessionOf(job)||'':'';form.querySelector('.auto-team-status')!.textContent='';refresh();};
     jobSelect.onchange=changeJob;session.onchange=refresh;lead.onchange=refresh;
     form.querySelectorAll<HTMLInputElement>('[name=members]').forEach(c=>c.onchange=()=>{form.querySelector('.auto-team-status')!.textContent='';refresh();});
