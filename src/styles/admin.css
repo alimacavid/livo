@@ -664,12 +664,13 @@ textarea {
   flex: none;
 }
 .sidebar .brand img {
-  width: 120px;
-  height: 52px;
+  width: auto;
+  height: 40px;
+  max-height: 40px;
   object-fit: contain;
 }
 .sidebar .brand span {
-  font-size: 13px;
+  font-size: 11px;
   letter-spacing: 0.3px;
   color: #dfd3ea;
 }
@@ -1595,8 +1596,9 @@ progress::-webkit-progress-value {
     gap: 0;
   }
   .mobile-brand img {
-    width: 94px;
-    height: 40px;
+    width: auto;
+    height: 32px;
+    max-height: 32px;
     object-fit: contain;
   }
   .header-title {
