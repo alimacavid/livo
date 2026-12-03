@@ -9,6 +9,15 @@ export const ROSTER_SERVICES: Service[] = DIVISIONS.flatMap((d) =>
     slug: s.slug,
   }))
 );
+export const DEFAULT_SKILLS = [
+  { id: 'house', name: 'House cleaning', divisions: ['house-cleaning', 'move-cleaning', 'detail-cleaning'] },
+  { id: 'airbnb', name: 'Airbnb turnover', divisions: ['airbnb-cleaning'] },
+  { id: 'junk', name: 'Junk removal', divisions: ['junk-removal'] },
+  { id: 'construction', name: 'Post-construction cleaning', divisions: ['construction-cleaning'] },
+  { id: 'office', name: 'Office & strata cleaning', divisions: ['commercial-cleaning'] },
+  { id: 'kitchen', name: 'Restaurant & kitchen', divisions: ['restaurant-kitchen-cleaning'] },
+  { id: 'driver', name: 'Driver', divisions: [] },
+].map(s => ({ id: s.id, name: s.name, services: ROSTER_SERVICES.filter(v => s.divisions.includes(v.division)).map(v => v.id) }));
 // Admin operating sessions. Public catalogue hours are intentionally untouched.
 export const SESSION_HOURS = {
   Morning: "8:00–10:30 am",

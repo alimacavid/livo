@@ -44,6 +44,39 @@ const session = {
       ? { executablePath: process.env.LIVO_CHROME_PATH }
       : {}),
   });
+  // No session: every admin route must retain its destination through login.
+  for (const target of ['/admin', '/admin/people', '/admin/team-up?date=2026-12-04', '/admin/schedule', '/admin/bookings', '/admin/bookings/new', '/admin/bookings/detail?id=example', '/admin/customers', '/admin/customers/detail?phone=example', '/admin/team']) {
+    const context = await browser.newContext();
+    await context.route('https://**/*', r => r.abort());
+    const page = await context.newPage();
+    await page.goto(base + target);
+    await page.waitForURL(/\/admin\/login\?next=/);
+    assert.equal(new URL(page.url()).searchParams.get('next'), target);
+    await context.close();
+  }
+  for (const role of ['admin', 'customer']) {
+    const context = await browser.newContext();
+    const target = '/admin/team-up?date=2026-12-04';
+    const signedUser = {...user, app_metadata:{role}};
+    let signedIn = false;
+    await context.route('https://dlzmkkmnmrbvxoazzbpi.supabase.co/**', r => {
+      const url = new URL(r.request().url());
+      let body = [];
+      if (url.pathname === '/auth/v1/token') {signedIn = true; body = {...session, user:signedUser};}
+      else if (url.pathname === '/auth/v1/user') body = signedIn ? signedUser : {msg:'No session'};
+      else if (url.pathname === '/auth/v1/logout') return r.fulfill({status:204,body:''});
+      return r.fulfill({status:200,contentType:'application/json',body:JSON.stringify(body)});
+    });
+    const page=await context.newPage();await page.goto(base+target);await page.waitForURL(/\/admin\/login\?next=/);
+    await page.getByLabel('Email',{exact:true}).fill(user.email);await page.getByLabel('Password',{exact:true}).fill('test-password');await page.getByRole('button',{name:'Sign in',exact:true}).click();
+    await page.waitForURL(role === 'admin' ? base+target : base+'/');
+    if (role === 'admin') {
+      await page.waitForSelector('#add-team');
+      await page.goto(base+'/admin/login?next='+encodeURIComponent(target)); await page.waitForURL(base+target);
+    }
+    await context.close();
+  }
+  console.log('PASS anonymous admin redirects, return destination, non-admin home redirect');
   for (const width of [390, 1280])
     for (const remember of [true, false]) {
       const context = await browser.newContext({

@@ -8,6 +8,7 @@ export type Service = {
   division_name: string;
   slug: string;
 };
+export type Skill = { id: string; name: string; services: string[] };
 export type Person = {
   id: string;
   name: string;
@@ -47,6 +48,7 @@ export type Roster = {
   daily: DailyTeam[];
   members: Member[];
   blocks: SessionBlock[];
+  skills?: Skill[];
   service_lengths?: Record<string, number>;
 };
 export function mappedSession(window: string): Session | null {
@@ -120,6 +122,19 @@ export function teamSkills(state: Roster, team: DailyTeam) {
     ),
   ];
 }
+export function teamServices(state: Roster, team: DailyTeam) {
+  return [...new Set(teamSkills(state, team).flatMap(id => state.skills ? state.skills.find(s => s.id === id)?.services || [] : [id]))];
+}
+export function assignmentReason(state: Roster, team: DailyTeam, session: Session, service: string | null, jobs: Booking[], except?: string) {
+  if (!service) return "Review the booking service first.";
+  if (!membersOf(state, team).some(p => p.id === team.lead_id && p.active && p.role === "Lead")) return "This team needs an active Lead.";
+  if (!teamServices(state, team).includes(service)) return "This team does not have the skill for this service.";
+  const length = serviceLength(state, service), start = SESSIONS.indexOf(session), span = SESSIONS.slice(start, start + length);
+  if (start < 0 || span.length !== length) return "This job needs more consecutive sessions than remain today.";
+  if (span.some(s => teamBlocked(state, team.date, team.team_id, s))) return "A required session is blocked.";
+  if (span.some(s => teamJobs(jobs, team.date, team.team_id, s, except).length)) return "This team already has a job in a required session.";
+  return "";
+}
 export function teamBlocked(
   state: Roster,
   date: string,
@@ -159,7 +174,7 @@ export function eligibleTeam(
     length = serviceLength(state, service),
     span = SESSIONS.slice(start, start + length);
   return !!service && !!lead && start >= 0 && span.length === length &&
-    teamSkills(state, team).includes(service) &&
+    teamServices(state, team).includes(service) &&
     span.every((s) =>
       !teamBlocked(state, team.date, team.team_id, s) &&
       teamJobs(jobs, team.date, team.team_id, s, except).length === 0

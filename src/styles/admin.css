@@ -2482,3 +2482,19 @@ button.danger:disabled {
 
 .session-group:not(.has-job) { grid-template-rows:1fr; }
 @media (max-width:760px) { .session-group > .schedule-job { width:calc(100% - 24px); } }
+.planning-board { display:grid; grid-template-columns:minmax(210px,.8fr) minmax(280px,1.4fr) minmax(210px,.8fr); gap:18px; align-items:start; }
+.planning-board > .team-up-board { grid-template-columns:minmax(0,1fr); }
+.planning-jobs { padding:18px; min-width:0; }
+.planning-jobs h2 { font-size:19px; }
+.planning-jobs h3 { font-size:14px; margin:18px 0 8px; }
+.planning-job { display:flex; flex-direction:column; text-align:left; width:100%; gap:5px; margin:8px 0; padding:12px; border:1px solid #d8cce8; border-left:4px solid var(--purple); border-radius:12px; background:#fff; cursor:grab; overflow-wrap:anywhere; }
+.planning-job span { font-size:13px; }
+.planning-assigned { background:#f0eff3; color:#59555f; border-color:#d4d1da; }
+.member-choice { display:flex; align-items:center; gap:10px; min-height:54px; padding:8px 0; cursor:pointer; }
+.member-choice input { width:20px; height:20px; flex-shrink:0; }
+.member-choice small { display:block; color:var(--muted); font-size:12px; }
+.team-members { border:1px solid #ddd7e5; border-radius:12px; padding:12px; }
+.skill-settings-list { display:flex; flex-direction:column; gap:8px; margin:16px 0; }
+.assignment-reasons { font-size:13px; }
+@media(max-width:1150px) { .planning-board { grid-template-columns:minmax(210px,.8fr) minmax(280px,1.2fr); } .planning-board > .not-in-team { grid-column:2; } }
+@media(max-width:900px) { .planning-board { grid-template-columns:minmax(0,1fr); } .planning-board > .not-in-team { grid-column:auto; } }

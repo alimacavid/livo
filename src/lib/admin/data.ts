@@ -1,3 +1,4 @@
+import { adminLoginPath } from "./auth-routing";
 import { createClient } from "@supabase/supabase-js";
 import { adminStorage } from "./session-storage";
 import { fixtures } from "./fixtures";
@@ -32,7 +33,7 @@ export async function guard() {
   if (demo) return true;
   const { data, error } = await db.auth.getUser();
   if (error || !isAdmin(data.user)) {
-    location.replace("/");
+    location.replace(!data.user || error ? adminLoginPath(location.pathname + location.search) : "/");
     return false;
   }
   return true;

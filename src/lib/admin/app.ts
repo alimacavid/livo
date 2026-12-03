@@ -1,3 +1,4 @@
+import { adminReturnPath, adminLoginPath } from "./auth-routing";
 import { attachCrewText } from "./phase2";
 import { renderSchedule, renderPeople, renderTeamUp, attachTeamAssignment } from './roster-ui';
 import { confirmBooking } from "./confirm";
@@ -535,7 +536,7 @@ async function login() {
   const { data: auth } = await db.auth.getUser();
   if (auth.user) {
     if (isAdmin(auth.user)) {
-      location.replace("/admin");
+      location.replace(adminReturnPath(new URLSearchParams(location.search).get("next")));
       return;
     }
     location.replace("/");
@@ -563,7 +564,7 @@ async function login() {
         location.replace("/");
         return;
       }
-      location.assign("/admin");
+      location.assign(adminReturnPath(new URLSearchParams(location.search).get("next")));
     } catch (error) {
       feedback.textContent = (error as Error).message;
       feedback.className = "error";
@@ -649,7 +650,7 @@ async function boot() {
       ) {
         content.hidden = true;
         clearInterval(timer);
-        location.replace(event === "SIGNED_OUT" ? "/admin/login" : "/");
+        location.replace(event === "SIGNED_OUT" ? adminLoginPath(location.pathname + location.search) : "/");
       }
     });
   data = await load();

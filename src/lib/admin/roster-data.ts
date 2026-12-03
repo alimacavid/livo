@@ -1,5 +1,5 @@
 import { db, demo, guard, load, updateBooking } from "./data";
-import { ROSTER_SERVICES } from "./roster-catalog";
+import { DEFAULT_SKILLS, ROSTER_SERVICES } from "./roster-catalog";
 import {
   type DailyTeam,
   datePlus,
@@ -37,6 +37,7 @@ export async function loadRoster(): Promise<Roster> {
     const saved = sessionStorage.getItem(KEY);
     if (saved) {
       const state = JSON.parse(saved) as Roster;
+      if (!state.skills) { state.skills = structuredClone(DEFAULT_SKILLS); state.people.forEach(p => p.skills = [...new Set(p.skills.map(id => DEFAULT_SKILLS.find(s => s.services.includes(id))?.id || id))]); }
       state.service_lengths ||= {};
       state.blocks = state.blocks.filter((b) =>
         ["Morning", "Midday", "Afternoon"].includes(b.session)
@@ -81,20 +82,23 @@ export async function loadRoster(): Promise<Roster> {
       members: [],
       blocks,
       service_lengths: {},
+      skills: structuredClone(DEFAULT_SKILLS),
     };
     saveDemo(state);
     return state;
   }
   if (!(await guard())) throw new Error("Admin session required.");
-  const [people, skills, teams, daily, members, blocks, services] =
+  const [people, skills, teams, daily, members, blocks, services, catalog, coverage] =
     await Promise.all([
       rows("people", "id"),
-      rows("person_skills", "person_id,service_id"),
+      rows("person_skill_tags", "person_id,skill_id"),
       rows("teams", "id"),
       rows("daily_teams", "date,team_id"),
       rows("daily_team_members", "date,person_id"),
       rows("session_blocks", "date,scope,session"),
       rows("admin_services", "id"),
+      rows("admin_skills", "id"),
+      rows("skill_services", "skill_id,service_id"),
     ]);
   // Private bucket; short-lived URLs are minted only with the admin JWT.
   const photos = people.filter((p) => p.photo_path);
@@ -113,7 +117,7 @@ export async function loadRoster(): Promise<Roster> {
     people: people.map((p) => ({
       ...p,
       skills: skills.filter((s) => s.person_id === p.id).map((s) =>
-        s.service_id
+        s.skill_id
       ),
       photo_url: urls.find((u) => u.path === p.photo_path)?.signedUrl,
     })),
@@ -121,6 +125,7 @@ export async function loadRoster(): Promise<Roster> {
     daily,
     members,
     blocks,
+    skills: catalog.map(s => ({ ...s, services: coverage.filter(c => c.skill_id === s.id).map(c => c.service_id) })),
     service_lengths: Object.fromEntries(
       services.map((s) => [s.id, s.session_length]),
     ),
@@ -166,12 +171,13 @@ function validateDemo(state: Roster, jobs: Booking[]) {
   }
 }
 export async function savePerson(person: Person, photo?: File) {
+  const awaitedSkills = (await loadRoster()).skills || DEFAULT_SKILLS;
   if (
     photo &&
     (!["image/jpeg", "image/png", "image/webp"].includes(photo.type) ||
       photo.size > 5242880)
   ) throw new Error("Choose a JPG, PNG or WebP photo up to 5 MB.");
-  if (person.skills.some((id) => !ROSTER_SERVICES.some((s) => s.id === id))) {
+  if (person.skills.some((id) => !(awaitedSkills.some((s) => s.id === id)))) {
     throw new Error("Choose valid service skills.");
   }
   if (demo) {
@@ -507,4 +513,27 @@ export async function saveLunch(date: string, team: string, start: string) {
   if (!daily) throw new Error("Team not found for this date.");
   daily.lunch_start = start;
   saveDemo(state);
+}
+
+export async function saveSkill(id: string, name: string, services: string[]) {
+  if (!name.trim()) throw new Error('Enter a skill name.');
+  if (!demo) return rpc('admin_save_skill', { p_id: id, p_name: name.trim(), p_services: services });
+  const state = await loadRoster();
+  state.skills = [...(state.skills || []).filter(s => s.id !== id), { id, name: name.trim(), services }];
+  validateDemo(state, (await load()).bookings); saveDemo(state);
+}
+export async function saveTeamPlan(date: string, team: string, name: string, vehicle: string, members: string[], lead: string) {
+  if (!name.trim()) throw new Error('Enter a team name.');
+  const state = await loadRoster();
+  if (!members.includes(lead) || !state.people.some(p => p.id === lead && p.active && p.role === 'Lead')) throw new Error('Pick an active Lead from the selected members.');
+  if (members.some(id => !state.people.some(p => p.id === id && p.active))) throw new Error('Choose active people only.');
+  if (!demo) return rpc('admin_save_team_plan', { p_date: date, p_team: team, p_name: name.trim(), p_vehicle: vehicle, p_members: members, p_lead: lead });
+  for (const d of state.daily) if (d.date === date && d.team_id !== team && members.includes(d.lead_id || '')) d.lead_id = null;
+  state.members = state.members.filter(m => m.date !== date || (m.team_id !== team && !members.includes(m.person_id)));
+  state.members.push(...members.map(person_id => ({date, team_id: team, person_id})));
+  const old = state.daily.find(d => d.date === date && d.team_id === team);
+  state.daily = [...state.daily.filter(d => d.date !== date || d.team_id !== team), {date, team_id:team, name:name.trim(), vehicle, lead_id:lead, lunch_start:old?.lunch_start || '12:00'}];
+  state.teams = [...state.teams.filter(t => t.id !== team), {id:team,name:name.trim(),vehicle,max_sessions_per_day:3}];
+  const data = await load(); validateDemo(state, data.bookings); saveDemo(state);
+  for (const b of data.bookings.filter(b => b.visit_date === date && b.team_id === team)) await updateBooking(b.id, {crew_lead_id:lead});
 }

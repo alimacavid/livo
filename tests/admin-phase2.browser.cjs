@@ -19,7 +19,7 @@ const HOUSE='house-cleaning/regular-cleaning',AIRBNB='airbnb-cleaning/turnover-c
   const today=await page.evaluate(()=>{const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Vancouver',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());return ['year','month','day'].map(k=>parts.find(p=>p.type===k).value).join('-');});
   await page.locator('#add-person').click();await page.waitForSelector('dialog[open]');
   await page.locator('dialog [name=name]').fill('Riley Example');await page.locator('dialog [name=phone]').fill('6045550198');await page.locator('dialog [name=role]').selectOption('Lead');
-  for(const id of [HOUSE,AIRBNB])await page.locator(`dialog [name=skills][value="${id}"]`).check();
+  for(const id of ["house","airbnb"])await page.locator(`dialog [name=skills][value="${id}"]`).check();
   await page.locator('dialog [name=photo]').setInputFiles({name:'profile.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=','base64')});
   await check('Person editor');await page.getByRole('button',{name:'Save person',exact:true}).click();await page.waitForSelector('dialog',{state:'detached'});
   const riley=await page.locator('[data-person-card]').filter({hasText:'Riley Example'}).getAttribute('data-person-card');
@@ -28,9 +28,9 @@ const HOUSE='house-cleaning/regular-cleaning',AIRBNB='airbnb-cleaning/turnover-c
   await page.locator('[data-people-filter=off]').click();await page.waitForFunction(()=>document.querySelectorAll('[data-person-card]').length===1);
   await page.locator(`[data-toggle-person="${riley}"]`).click();await page.waitForFunction(()=>document.querySelectorAll('[data-person-card]').length===0);
   await page.locator('[data-people-filter=all]').click();await page.waitForSelector('[data-person-card]');
-  await page.locator('[data-edit-person="demo-staff-1"]').click();await page.locator(`dialog [name=skills][value="${JUNK}"]`).check();await page.getByRole('button',{name:'Save person',exact:true}).click();await page.waitForSelector('dialog',{state:'detached'});
+  await page.locator('[data-edit-person="demo-staff-1"]').click();await page.locator(`dialog [name=skills][value="junk"]`).check();await page.getByRole('button',{name:'Save person',exact:true}).click();await page.waitForSelector('dialog',{state:'detached'});
   await page.goto(base+'/admin/team-up?demo=1');await page.waitForSelector('#add-team');
-  for(const [name,vehicle] of [['Team One','Minivan'],['Team Two','Sprinter']]){await page.locator('#add-team').click();assert.equal(await page.locator('dialog [name=capacity]').count(),0);await page.locator('dialog [name=name]').fill(name);await page.locator('dialog [name=vehicle]').fill(vehicle);await page.getByRole('button',{name:'Save team',exact:true}).click();await page.waitForSelector('dialog',{state:'detached'});}
+  for(const [name,vehicle] of [['Team One','Minivan'],['Team Two','Sprinter']]){await page.locator('#add-team').click();assert.equal(await page.locator('dialog [name=capacity]').count(),0);await page.locator('dialog [name=name]').fill(name);await page.locator('dialog [name=vehicle]').fill(vehicle);const lead=name==='Team One'?riley:'demo-staff-1';await page.locator(`dialog [name=members][value="${lead}"]`).check();await page.locator('dialog [name=lead]').selectOption(lead);await page.getByRole('button',{name:'Save team',exact:true}).click();await page.waitForSelector('dialog',{state:'detached'});}
   const teams=await page.locator('[data-team-card]').evaluateAll(els=>els.map(e=>e.getAttribute('data-team-card')));
   const move=async(person,team)=>{await page.locator(`[data-move-person="${person}"]`).click();await page.locator('dialog [name=team]').selectOption(team);await page.getByRole('button',{name:'Move person',exact:true}).click();await page.waitForSelector('dialog',{state:'detached'});};
   if(width===1280){await page.locator(`[data-move-person="${riley}"]`).dragTo(page.locator(`[data-team-card="${teams[0]}"] .drop-person`));await page.waitForSelector(`[data-team-card="${teams[0]}"] [data-move-person="${riley}"]`);}else await move(riley,teams[0]);

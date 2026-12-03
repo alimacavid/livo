@@ -1,3 +1,5 @@
+Latest update: [Grouped skills, planning board and admin sign-in routing](admin-planning-report.md).
+
 # LIVO Admin Phase 2 — final three-session scheduling
 
 Branch: `admin-phase2`. This update starts at `4e3dce2`. It retains People, Daily team-up, the existing LIVO sidebar and private photos, and replaces the four-session schedule with the final model below. Push to GitHub/Netlify preview is authorized. **No SQL is applied, no Edge Functions are deployed, and no merge is performed.**

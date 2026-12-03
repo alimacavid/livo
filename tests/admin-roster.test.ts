@@ -4,6 +4,8 @@ import {
   datePlus,
   daysWorked,
   eligibleTeam,
+  assignmentReason,
+  teamServices,
   lunchLabel,
   mappedSession,
   monday,
@@ -300,4 +302,56 @@ test("three-session jobs consume the entire day; old Evening consumes none", () 
 test("Midday lunch is 30 minutes, retained inside the session", () => {
   assert.equal(lunchLabel("12:00:00"), "12:00–12:30");
   assert.equal(lunchLabel("12:30"), "12:30–13:00");
+});
+
+test("grouped skills cover all mapped services while Driver never covers a service", () => {
+  const state = make();
+  state.skills = [
+    {
+      id: "house",
+      name: "House cleaning",
+      services: ["house/standard", "move/out", "detail/appliance"],
+    },
+    { id: "driver", name: "Driver", services: [] },
+  ];
+  state.people[0].skills = ["house", "driver"];
+  state.people[1].skills = [];
+  assert.deepEqual(teamServices(state, team).sort(), [
+    "detail/appliance",
+    "house/standard",
+    "move/out",
+  ]);
+  assert(eligibleTeam(state, team, "Morning", "move/out", []));
+  state.people[0].skills = ["driver"];
+  assert(!eligibleTeam(state, team, "Morning", "house/standard", []));
+  assert.match(
+    assignmentReason(state, team, "Morning", "house/standard", []),
+    /skill/,
+  );
+});
+test("assignment feedback distinguishes length, occupied sessions and blocks", () => {
+  const state = make();
+  state.service_lengths = { "house/standard": 2 };
+  assert.match(
+    assignmentReason(state, team, "Afternoon", "house/standard", []),
+    /consecutive/,
+  );
+  assert.match(
+    assignmentReason(state, team, "Morning", "house/standard", [
+      job({ session: "Midday" }),
+    ]),
+    /already has/,
+  );
+  state.blocks.push({
+    date,
+    scope: "all",
+    team_id: null,
+    session: "Midday",
+    blocked: true,
+    internal_note: "",
+  });
+  assert.match(
+    assignmentReason(state, team, "Morning", "house/standard", []),
+    /blocked/,
+  );
 });

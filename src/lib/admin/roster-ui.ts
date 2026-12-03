@@ -1,11 +1,12 @@
 import { adminHref, load } from "./data";
 import {
+  saveSkill,
+  saveTeamPlan,
   assignJob,
   copyYesterday,
   loadRoster,
   movePerson,
   removeDailyTeam,
-  saveDailyTeam,
   saveLunch,
   savePerson,
   saveServiceLength,
@@ -18,6 +19,9 @@ import {
   datePlus,
   daysWorked,
   eligibleTeam,
+  assignmentReason,
+  teamServices,
+  type Skill,
   lunchLabel,
   membersOf,
   monday,
@@ -60,9 +64,10 @@ const nice = (d: string) =>
     day: "numeric",
   });
 const service = (id: string) => ROSTER_SERVICES.find((s) => s.id === id);
+let skillCatalog: Skill[] = [];
 const skill = (id: string) =>
   `<span class="skill service-${esc(service(id)?.division || "other")}">${
-    esc(service(id)?.name || id)
+    esc(skillCatalog.find(s => s.id === id)?.name || service(id)?.name || id)
   }</span>`;
 function avatar(person: Person, small = false) {
   return `<span class="person-avatar ${small ? "small-avatar" : ""}">${
@@ -174,6 +179,7 @@ export async function renderPeople() {
         active: state.people.filter((p) => p.active).length,
         off: state.people.filter((p) => !p.active).length,
       };
+    skillCatalog = state.skills || [];
     const shown = state.people.filter((p) =>
       peopleFilter === "all" ||
       (peopleFilter === "active" ? p.active : !p.active)
@@ -187,7 +193,7 @@ export async function renderPeople() {
             key === "all" ? "All" : key === "active" ? "Active" : "Off"
           } ${count}</button>`
         ).join("")
-      }</div><button class="new-booking" id="add-person">+ Add person</button></div><div class="people-grid">${
+      }</div><button id="skill-settings">Skill settings</button><button class="new-booking" id="add-person">+ Add person</button></div><div class="people-grid">${
         shown.map((p) =>
           `<article class="person-card ${
             p.active ? "" : "person-off"
@@ -222,6 +228,7 @@ export async function renderPeople() {
           void renderPeople();
         },
     );
+    document.getElementById("skill-settings")!.onclick = () => skillSettings(state);
     document.getElementById("add-person")!.onclick = () => editPerson();
     root().querySelectorAll<HTMLButtonElement>("[data-edit-person]").forEach(
       (b) =>
@@ -267,7 +274,7 @@ function editPerson(existing?: Person) {
     }>Lead</option></select></label><label class="check"><input type="checkbox" name="active" ${
       person.active ? "checked" : ""
     }/> Active</label><fieldset class="skill-checkboxes"><legend>LIVO service skills</legend>${
-      ROSTER_SERVICES.map((s) =>
+      skillCatalog.map((s) =>
         `<label class="check"><input type="checkbox" name="skills" value="${
           esc(s.id)
         }" ${person.skills.includes(s.id) ? "checked" : ""}/> ${
@@ -309,18 +316,25 @@ function teamEditor(date: string, state: Roster, existing?: DailyTeam) {
       esc(existing?.name)
     }" required maxlength="80"/></label><label class="field">Vehicle<input name="vehicle" value="${
       esc(existing?.vehicle)
-    }" maxlength="120" placeholder="e.g. Minivan"/></label><p class="muted">Three sessions per day, with one job per session. Capacity is automatic.</p><button class="primary">Save team</button></form>`,
+    }" maxlength="120" placeholder="e.g. Minivan"/></label><fieldset class="team-members"><legend>Members</legend>${state.people.filter(p => p.active).map(p => `<label class="member-choice"><input type="checkbox" name="members" value="${esc(p.id)}" ${existing && membersOf(state, existing).some(m => m.id === p.id) ? "checked" : ""}/>${avatar(p, true)}<span>${esc(p.name)}<small>${p.skills.map(id => esc(skillCatalog.find(s => s.id === id)?.name || id)).join(" · ") || "No verified skills"}${state.members.some(m => m.date === date && m.person_id === p.id && m.team_id !== existing?.team_id) ? " · Moves from another team" : ""}</small></span></label>`).join("")}</fieldset><label class="field">Lead<select name="lead" required></select></label><p class="muted">Three sessions per day, with one job per session. Capacity is automatic.</p><button class="primary">Save team</button></form>`,
   );
   const form = el.querySelector("form")!;
+  const refreshLead = () => {
+    const selected = new FormData(form).getAll("members").map(String), lead = form.elements.namedItem("lead") as HTMLSelectElement, previous = lead.value || existing?.lead_id;
+    lead.innerHTML = `<option value="">Choose lead</option>` + state.people.filter(p => selected.includes(p.id) && p.role === "Lead" && p.active).map(p => `<option value="${esc(p.id)}" ${previous === p.id ? "selected" : ""}>${esc(p.name)}</option>`).join("");
+  };
+  form.querySelectorAll("[name=members]").forEach(input => input.addEventListener("change", refreshLead)); refreshLead();
   form.onsubmit = (e) => {
     e.preventDefault();
     void run(form, async () => {
       const f = new FormData(form);
-      await saveDailyTeam(
+      await saveTeamPlan(
         date,
         teamId,
         String(f.get("name")),
         String(f.get("vehicle")),
+        f.getAll("members").map(String),
+        String(f.get("lead")),
       );
       el.close();
       await renderTeamUp();
@@ -356,6 +370,9 @@ export async function renderTeamUp() {
   try {
     const [state, data] = await Promise.all([loadRoster(), load()]),
       teams = state.daily.filter((t) => t.date === chosenDate);
+    skillCatalog = state.skills || [];
+    const jobs = data.bookings.filter(b => b.visit_date === chosenDate && b.kind === "booking" && b.status !== "cancelled");
+    const planningJob = (b: Booking) => `<button type="button" draggable="true" class="planning-job ${b.team_id ? "planning-assigned" : ""}" data-plan-job="${esc(b.id)}"><strong>${esc(service(serviceOf(b, ROSTER_SERVICES) || "")?.name || bookingServiceName(b))}</strong><span>${esc(sessionLabel(b))} · ${b.session_length ?? serviceLength(state, serviceOf(b, ROSTER_SERVICES))} session(s)</span><span>${esc(b.customer_name.trim().split(/\s+/)[0])} · ${esc(city(b.address) || "Area not provided")}</span></button>`;
     const available = state.people.filter((p) =>
       p.active &&
       !state.members.some((m) => m.date === chosenDate && m.person_id === p.id)
@@ -375,18 +392,11 @@ export async function renderTeamUp() {
           : ""
       }</div>`;
     root().innerHTML =
-      `<div class="roster-toolbar"><p>Drag people into teams for the day, or tap to move.</p>${dateControls()}<button id="copy-teams" ${
+      `<div class="roster-toolbar"><p>Plan today’s jobs and teams. Drag jobs or people, or tap to move.</p>${dateControls()}<button id="copy-teams" ${
         teams.length ? 'disabled title="Choose an empty day to copy teams"' : ""
-      }>Copy yesterday's teams</button><button class="new-booking" id="add-team">+ Add team</button></div><div class="team-up-board"><section class="not-in-team" data-drop-team=""><div class="section-head"><h2>Not in a team</h2><span>${available.length} available</span></div>${
-        available.map(tile).join("") ||
-        '<p class="muted">Everyone active is in a team.</p>'
-      }<p class="off-today">Off: ${
-        state.people.filter((p) => !p.active).map((p) => esc(p.name)).join(
-          ", ",
-        ) || "None"
-      }</p></section>${
+      }>Copy yesterday's teams</button><button class="new-booking" id="add-team">+ Add team</button></div><div class="planning-board"><section class="planning-jobs panel"><h2>Jobs for ${nice(chosenDate)}</h2><h3>Unassigned</h3>${jobs.filter(b => !b.team_id).map(planningJob).join("") || `<p class="muted">No unassigned jobs.</p>`}${teams.map(t => `<h3>${esc(t.name)}</h3>${jobs.filter(b => b.team_id === t.team_id).map(planningJob).join("") || `<p class="muted">No jobs assigned.</p>`}`).join("")}${jobs.filter(b => b.team_id && !teams.some(t => t.team_id === b.team_id)).length ? `<h3>Team not on this roster</h3>${jobs.filter(b => b.team_id && !teams.some(t => t.team_id === b.team_id)).map(planningJob).join("")}` : ""}</section><div class="team-up-board">${
         teams.map((t, i) => {
-          const members = membersOf(state, t), skills = teamSkills(state, t);
+          const members = membersOf(state, t);
           return `<section class="daily-team team-tone-${
             i % 2
           }" data-team-card="${esc(t.team_id)}" data-drop-team="${
@@ -406,7 +416,7 @@ export async function renderTeamUp() {
               }>${esc(p.name)}</option>`
             ).join("")
           }</select></label><h3 class="eyebrow">Can do today</h3><div class="skill-list">${
-            skills.map(skill).join("") ||
+            teamServices(state, t).map(id => `<span class="skill service-${esc(service(id)?.division || "other")}">${esc(service(id)?.name || id)}</span>`).join("") ||
             '<span class="muted">Add people with verified skills</span>'
           }</div><div class="team-meta"><span>${
             data.bookings.filter((b) =>
@@ -419,7 +429,18 @@ export async function renderTeamUp() {
             esc(t.team_id)
           }">Remove team</button></div></div></section>`;
         }).join("")
-      }</div><p class="roster-help">Teams are saved per date. Copy yesterday onto an empty day; jobs and session blocks are not copied.</p>`;
+      }</div><section class="not-in-team" data-drop-team=""><div class="section-head"><h2>Not in a team</h2><span>${available.length} available</span></div>${
+        available.map(tile).join("") ||
+        '<p class="muted">Everyone active is in a team.</p>'
+      }<p class="off-today">Off: ${
+        state.people.filter((p) => !p.active).map((p) => esc(p.name)).join(
+          ", ",
+        ) || "None"
+      }</p></section></div><p class="roster-help">Teams are saved per date. Copy yesterday onto an empty day; jobs and session blocks are not copied.</p>`;
+    root().querySelectorAll<HTMLButtonElement>("[data-plan-job]").forEach(b => {
+      b.onclick = () => void assignmentPanel(jobs.find(j => j.id === b.dataset.planJob)!);
+      b.ondragstart = e => { e.dataTransfer?.setData("application/x-livo-job", b.dataset.planJob!); if (e.dataTransfer) e.dataTransfer.effectAllowed = "move"; };
+    });
     bindDate(renderTeamUp);
     document.getElementById("add-team")!.onclick = () =>
       teamEditor(chosenDate, state);
@@ -494,6 +515,17 @@ export async function renderTeamUp() {
       zone.ondrop = (e) => {
         e.preventDefault();
         zone.classList.remove("drag-over");
+        const jobId = e.dataTransfer?.getData("application/x-livo-job");
+        if (jobId) {
+          const job = jobs.find(j => j.id === jobId), target = teams.find(t => t.team_id === zone.dataset.dropTeam);
+          if (!job) return;
+          if (!target) { feedback().textContent = "Drop jobs onto a team card."; feedback().className = "error"; return; }
+          const session = sessionOf(job), svc = serviceOf(job, ROSTER_SERVICES);
+          if (!session) { void assignmentPanel(job, target.team_id); return; }
+          const why = assignmentReason(state, target, session, svc, data.bookings, job.id);
+          if (why) { feedback().textContent = why; feedback().className = "error"; return; }
+          void run(zone, async () => { await assignJob(job, target.team_id, session, svc); await renderTeamUp(); }); return;
+        }
         const id = e.dataTransfer?.getData("text/plain");
         if (id && state.people.some((p) => p.id === id)) {
           void run(zone, async () => {
@@ -951,7 +983,7 @@ async function assignmentPanel(
               s === (preferredSession || sessionOf(job)) ? "selected" : ""
             }>${s}</option>`
           ).join("")
-        }</select></label><p class="assignment-length muted"></p><label class="field">Team<select name="team"></select></label><p class="muted">Only qualified teams with an active Lead and capacity are offered. The crew lead follows the selected team's daily Lead.</p><button class="primary">Save assignment</button></form>`,
+        }</select></label><p class="assignment-length muted"></p><label class="field">Team<select name="team"></select></label><div class="assignment-reasons" role="status"></div><p class="muted">Only qualified teams with an active Lead and capacity are offered. The crew lead follows the selected team's daily Lead.</p><button class="primary">Save assignment</button></form>`,
       ),
       f = el.querySelector("form")!,
       team = f.elements.namedItem("team") as HTMLSelectElement,
@@ -987,6 +1019,7 @@ async function assignmentPanel(
           }>${esc(t.name)} · ${esc(t.vehicle)}</option>`
         ).join("");
       team.disabled = !session.value;
+      f.querySelector(".assignment-reasons")!.innerHTML = state.daily.filter(t => t.date === job.visit_date).map(t => { const why = session.value ? assignmentReason(state, t, session.value as Session, svc.value, data.bookings, job.id) : "Pick a session to check availability."; return why ? `<p><strong>${esc(t.name)}:</strong> ${esc(why)}</p>` : ""; }).join("");
     };
     session.onchange = refresh;
     svc.onchange = refresh;
@@ -1002,6 +1035,7 @@ async function assignmentPanel(
         );
         el.close();
         if (document.body.dataset.page === "schedule") await renderSchedule();
+        else if (document.body.dataset.page === "team-up") await renderTeamUp();
         else {
           // Reload the booking form and crew preview recipient after lead sync.
           location.reload();
@@ -1023,4 +1057,16 @@ export function attachTeamAssignment(job: Booking) {
   }</p><button type="button">Assign team + session</button><p class="muted">Save booking changes before assigning. Changing the visit date clears the team assignment. Assigned jobs use the daily team's Lead.</p>`;
   document.getElementById("booking-form")!.after(section);
   section.querySelector("button")!.onclick = () => void assignmentPanel(job);
+}
+
+function skillSettings(state: Roster) {
+  const el = panel('Skill settings', `<p>Rename a skill or add one and choose the services it covers. Driver is a vehicle skill.</p><div class="skill-settings-list">${(state.skills || []).map(s => `<button type="button" data-edit-skill="${esc(s.id)}">${esc(s.name)}</button>`).join('')}</div><button type="button" data-add-skill>+ Add skill</button>`);
+  const edit = (existing?: Skill) => {
+    const current = existing || {id:crypto.randomUUID(),name:'',services:[]};
+    const editor = panel(existing ? 'Edit skill' : 'Add skill', `<form><label class="field">Name<input name="name" required maxlength="120" value="${esc(current.name)}"/></label>${current.id === 'driver' ? '<p>Can drive company vehicles. Does not cover services.</p>' : `<fieldset class="skill-checkboxes"><legend>Services covered</legend>${ROSTER_SERVICES.map(s => `<label class="check"><input name="services" type="checkbox" value="${esc(s.id)}" ${current.services.includes(s.id) ? 'checked' : ''}/>${esc(s.name)}</label>`).join('')}</fieldset>`}<button class="primary">Save skill</button></form>`);
+    const form = editor.querySelector('form')!;
+    form.onsubmit = e => {e.preventDefault(); void run(form, async () => {const f = new FormData(form); await saveSkill(current.id, String(f.get('name')), f.getAll('services').map(String)); editor.close(); el.close(); await renderPeople();});};
+  };
+  el.querySelectorAll<HTMLButtonElement>('[data-edit-skill]').forEach(b => b.onclick = () => edit(state.skills?.find(s => s.id === b.dataset.editSkill)));
+  el.querySelector<HTMLButtonElement>('[data-add-skill]')!.onclick = () => edit();
 }
