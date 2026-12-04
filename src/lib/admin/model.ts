@@ -203,11 +203,11 @@ export function bookingMatchesTab(
   if (tab === "all") return true;
   if (tab === "cancelled") return booking.status === "cancelled";
   if (tab === "quotes") return booking.kind === "quote";
-  if (booking.kind !== "booking" || booking.status === "cancelled")
+  if (booking.kind !== "booking")
     return false;
   return tab === "past"
     ? booking.visit_date < today
-    : booking.visit_date >= today;
+    : booking.status !== "cancelled" && booking.visit_date >= today;
 }
 // Arrival windows come from the site's service catalogue. Unknown windows need an agreed time.
 const END_MINUTES: Record<string, number> = {

@@ -191,7 +191,7 @@ async function inspectFields(page) {
       1,
     );
     await page.getByLabel("Payment", { exact: true }).selectOption("unknown");
-    assert.equal(await page.locator("#results article").count(), 31);
+    assert.equal(await page.locator("#results article").count(), 32);
     await page.getByLabel("Date from", { exact: true }).fill("2027-01-01");
     await page.getByLabel("Date from", { exact: true }).dispatchEvent("change");
     await page
@@ -206,7 +206,7 @@ async function inspectFields(page) {
       .click();
     for (const id of ["from", "to", "service", "payment"])
       assert.equal(await page.locator("#" + id).inputValue(), "");
-    assert.equal(await page.locator("#results article").count(), 31);
+    assert.equal(await page.locator("#results article").count(), 32);
     assert.equal(
       await page
         .getByRole("button", { name: "Past", exact: true })

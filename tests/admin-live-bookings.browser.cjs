@@ -123,20 +123,20 @@ const { chromium } = require(
     await page.goto(base + "/admin/bookings?tab=past");
     await page.locator("#content:not([hidden])").waitFor();
     assert(!new URL(page.url()).searchParams.has("demo"));
-    assert.equal(await page.locator("#results article").count(), 31);
+    assert.equal(await page.locator("#results article").count(), 32);
     assert.match(
       await page.locator("#result-count").textContent(),
-      /31 results.*32 loaded/,
+      /32 results.*32 loaded/,
     );
     assert.equal(
       await page
         .locator("#results .payment-chip")
         .filter({ hasText: "Unknown" })
         .count(),
-      31,
+      32,
     );
     assert.equal(
-      await page.getByText("Unknown area", { exact: true }).count(),
+      await page.getByText("No address", { exact: true }).count(),
       30,
     );
     const pastIds = await page
@@ -152,7 +152,7 @@ const { chromium } = require(
     await page.getByLabel("Payment", { exact: true }).selectOption("unknown");
     assert.equal(await page.locator("#results article").count(), 1);
     await page.getByRole("button", { name: "Past", exact: true }).click();
-    assert.equal(await page.locator("#results article").count(), 31);
+    assert.equal(await page.locator("#results article").count(), 32);
     await page.getByLabel("Payment", { exact: true }).selectOption("");
     await page.locator("#results .job-title").first().click();
     await page.locator("#booking-form").waitFor();
@@ -191,7 +191,7 @@ const { chromium } = require(
     );
     assert.deepEqual(axe, []);
     assert(!overflow);
-    results.push({ width, past: 31, cancelled: 1, loaded: 32, axe, overflow });
+    results.push({ width, past: 32, cancelled: 1, loaded: 32, axe, overflow });
   }
   {
     rows[0].items = [null, { svcName: { unexpected: true }, price: null }];
@@ -200,7 +200,7 @@ const { chromium } = require(
     rows[2].scheduled_start_at = "not a timestamp";
     await page.goto(base + "/admin/bookings?tab=past");
     await page.locator("#content:not([hidden])").waitFor();
-    assert.equal(await page.locator("#results article").count(), 31);
+    assert.equal(await page.locator("#results article").count(), 32);
     assert(await page.getByText("Time needed", { exact: true }).count());
     assert(await page.getByText("Unknown service", { exact: true }).count());
     assert.deepEqual(errors, []);
@@ -214,7 +214,7 @@ const { chromium } = require(
   );
   await browser.close();
   console.log(
-    "PASS: live-mode Auth/REST 200 + full nullable row shape; Past 31 / Cancelled 1; all IDs accounted for; invalid metadata retained",
+    "PASS: live-mode Auth/REST 200 + full nullable row shape; Past 32 / Cancelled 1; all IDs accounted for; invalid metadata retained",
   );
 })().catch((e) => {
   console.error(e);

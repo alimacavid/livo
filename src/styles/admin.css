@@ -2757,3 +2757,45 @@ a.service-missing-tag:hover,a.service-missing-tag:focus-visible { outline:2px so
 button:disabled.day-lock-name,button:disabled.week-lock-cell,button:disabled.month-session { cursor:not-allowed; color:#817989; opacity:.7; }
 @media(max-width:480px) { .bulk-service-grid { grid-template-columns:minmax(0,1fr); }.bulk-presets button { flex:1 1 40%; }.bulk-date-row { gap:10px; } }
 .bulk-checkboxes input,.bulk-service-group input,.bulk-all-services input { accent-color:var(--purple); }
+
+.booking-sort,
+.bulk-bookings {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 16px 0;
+}
+.booking-sort button,
+.bulk-bookings button {
+  min-height: 44px;
+}
+.booking-sort [aria-pressed="true"] {
+  background: #683ca1;
+  color: white;
+}
+.bulk-bookings {
+  padding: 12px;
+  background: white;
+  border: 1px solid #ded9e8;
+  border-radius: 12px;
+}
+.bulk-bookings label,
+.booking-selection {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 44px;
+  min-height: 44px;
+  cursor: pointer;
+}
+.bulk-bookings input,
+.booking-selection input {
+  width: 20px;
+  height: 20px;
+  accent-color: #683ca1;
+  flex: none;
+}
+.booking-selection {
+  flex: none;
+}
