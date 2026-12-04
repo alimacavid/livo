@@ -2716,3 +2716,44 @@ a.service-missing-tag:hover,a.service-missing-tag:focus-visible { outline:2px so
  .month-day { min-height:150px; }
  .roster-date { flex-wrap:wrap; }
 }
+.week-lock-cell { display:block; width:100%; min-height:84px; padding:10px; background:transparent; border:0; border-radius:0; text-align:left; color:#4e4160; }
+.week-lock-cell:focus-visible,.day-lock-name:focus-visible { outline:2px solid var(--purple); outline-offset:-2px; }
+.lock-cell-hint { display:block; margin-top:7px; font-size:11px; color:#6f5b84; }
+.day-lock-name { background:transparent; border:0; padding:6px 0; text-align:left; min-height:44px; color:var(--purple); font-weight:500; }
+.scoped-lock { padding:8px; margin:5px; border:1px solid #d4cbdc; border-radius:8px; background:#f1edf6; color:#554860; font-size:11px; line-height:1.5; overflow-wrap:anywhere; }
+.scoped-lock strong { display:block; font-weight:500; }
+.scoped-lock .icon { width:14px; height:14px; vertical-align:middle; margin-right:3px; }
+.scoped-lock button { margin-top:5px; min-height:44px; font-size:12px; padding:6px 10px; }
+.private-lock-note { margin:5px 0; white-space:pre-wrap; overflow-wrap:anywhere; font-size:11px; color:#5d5067; }
+.lock-week-range { font-size:12px; color:#6d6279; }
+.month-day .month-session { width:100%; border:0; text-align:left; cursor:pointer; min-height:44px; }
+.month-day .scoped-lock { margin:4px 0; }
+.month-day .scoped-lock button { width:100%; }
+#new-booking-form .booking-sessions .admin-lock-note { font-size:11px; font-weight:400; line-height:1.5; margin-top:6px; overflow-wrap:anywhere; white-space:pre-wrap; }
+@media(max-width:480px) {
+ .week-lock-cell { padding:6px; }
+ .scoped-lock { padding:5px; margin:3px; font-size:10px; }
+ .scoped-lock button { padding:5px; width:100%; min-height:44px; }
+ #new-booking-form .booking-sessions button:has(.admin-lock-note) { flex-wrap:wrap; }
+ #new-booking-form .booking-sessions .admin-lock-note { width:100%; text-align:left; }
+}
+.attention.attention-clear { background:#eff7ed; border-color:#cfe2c8; }
+.attention.attention-clear h2,.attention.attention-clear .muted { color:#37652f; }
+.bulk-lock-dialog { width:min(760px,100vw); }
+.bulk-presets,.bulk-checkboxes { display:flex; flex-wrap:wrap; gap:8px; }
+.bulk-presets { margin:14px 0; }
+.bulk-date-row { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
+.bulk-checkboxes,.bulk-services { border:1px solid var(--line); border-radius:10px; padding:12px; margin:16px 0; min-width:0; }
+.bulk-checkboxes legend,.bulk-services legend { font-size:14px; font-weight:500; padding:0 5px; }
+.bulk-checkboxes .check { min-height:44px; margin:0; padding:4px 8px; border-radius:7px; background:#f5f1f9; }
+.bulk-service-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.bulk-service-group { border:1px solid var(--line); border-radius:9px; padding:10px; min-width:0; }
+.bulk-service-group .check { display:flex; align-items:center; gap:8px; min-height:44px; line-height:1.4; margin:0; font-size:13px; overflow-wrap:anywhere; }
+.bulk-service-group input,.bulk-all-services input { flex-shrink:0; }
+.bulk-group-label { font-weight:500; color:var(--purple); padding-bottom:6px; border-bottom:1px solid var(--line); }
+.bulk-all-services { min-height:44px; font-weight:500; }
+.bulk-form-actions { position:sticky; bottom:0; background:white; padding:12px 0; border-top:1px solid var(--line); }
+.bulk-preview-summary { border:1px solid #d8cbe8; background:#f2edf8; color:#4b2c67; padding:16px; border-radius:10px; line-height:1.7; font-weight:500; }
+button:disabled.day-lock-name,button:disabled.week-lock-cell,button:disabled.month-session { cursor:not-allowed; color:#817989; opacity:.7; }
+@media(max-width:480px) { .bulk-service-grid { grid-template-columns:minmax(0,1fr); }.bulk-presets button { flex:1 1 40%; }.bulk-date-row { gap:10px; } }
+.bulk-checkboxes input,.bulk-service-group input,.bulk-all-services input { accent-color:var(--purple); }

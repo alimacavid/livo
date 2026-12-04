@@ -37,6 +37,7 @@ export type DailyTeam = {
 };
 export type Member = { date: string; person_id: string; team_id: string };
 export type SessionBlock = {
+  service_id?: string | null;
   date: string;
   scope: string;
   team_id: string | null;
@@ -148,7 +149,7 @@ export function assignmentReason(state: Roster, team: DailyTeam, session: Sessio
   if (missing.length) return missing.join(' ');
   const length = serviceLength(state, service), start = SESSIONS.indexOf(session), span = SESSIONS.slice(start, start + length);
   if (start < 0 || span.length !== length) return "This job needs more consecutive sessions than remain today.";
-  if (span.some(s => teamBlocked(state, team.date, team.team_id, s))) return "A required session is blocked.";
+  if (span.some(s => teamBlocked(state, team.date, team.team_id, s, service))) return "A required session is blocked.";
   if (span.some(s => teamJobs(jobs, team.date, team.team_id, s, except).length)) return "This team already has a job in a required session.";
   return "";
 }
@@ -157,9 +158,11 @@ export function teamBlocked(
   date: string,
   team: string,
   session: Session,
+  service?: string | null,
 ) {
   return state.blocks.some((b) =>
     b.date === date && b.session === session && b.blocked &&
+    (!b.service_id || b.service_id === service) &&
     (b.team_id === null || b.team_id === team)
   );
 }
@@ -194,7 +197,7 @@ export function eligibleTeam(
     teamServices(state, team).includes(service) &&
     missingNeeds(state, service, membersOf(state, team)).length === 0 &&
     span.every((s) =>
-      !teamBlocked(state, team.date, team.team_id, s) &&
+      !teamBlocked(state, team.date, team.team_id, s, service) &&
       teamJobs(jobs, team.date, team.team_id, s, except).length === 0
     );
 }
