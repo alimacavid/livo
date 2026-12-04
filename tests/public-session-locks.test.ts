@@ -27,4 +27,3 @@ test('RPC is service scoped and strips unexpected private response fields', asyn
  try {assert.deepEqual(await getAvailability('house-cleaning/regular-cleaning','2026-12-17','2026-12-17'),[{date:'2026-12-17',session:'Midday',available:false}]);}
  finally {globalThis.fetch=oldFetch;delete (globalThis as any).location;}
 });
-

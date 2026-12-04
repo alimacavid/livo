@@ -97,4 +97,3 @@ create trigger enforce_public_session_locks before insert on public.bookings
  for each row execute function private.enforce_public_session_locks();
 commit;
 ```
-
