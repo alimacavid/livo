@@ -212,6 +212,17 @@ create table public.team_photo_cleanup(path text primary key,queued_at timestamp
 alter table public.team_photo_cleanup enable row level security;
 revoke all on public.team_photo_cleanup from public,anon,authenticated;
 grant all on public.team_photo_cleanup to service_role;
+-- Register a staff upload before Storage writes, so failed profile saves cannot orphan files.
+-- Maintenance waits an hour and skips currently referenced paths.
+create function public.admin_prepare_team_photo(p_person uuid,p_path text) returns void
+language plpgsql security definer set search_path='' as $$
+begin
+ if (select auth.jwt()->'app_metadata'->>'role') is distinct from 'admin' then raise exception using errcode='42501',message='Admin session required';end if;
+ if not exists(select 1 from public.people where id=p_person) or p_path !~ ('^'||p_person::text||'/[0-9a-f-]{36}[.](jpg|png|webp)$') then raise exception 'Invalid private photo upload path';end if;
+ insert into public.team_photo_cleanup(path) values(p_path) on conflict do nothing;
+end $$;
+revoke all on function public.admin_prepare_team_photo(uuid,text) from public,anon;
+grant execute on function public.admin_prepare_team_photo(uuid,text) to authenticated;
 create function private.queue_old_team_photo() returns trigger language plpgsql security definer set search_path='' as $$
 begin
  if TG_OP='UPDATE' then if new.photo_path is not distinct from old.photo_path then return null; end if; end if;

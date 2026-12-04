@@ -14,7 +14,10 @@ export async function handleCareersMaintenance(req: Request) {
   try {
     const secret = Deno.env.get("CAREERS_RETENTION_SECRET"),
       token = req.headers.get("authorization")?.replace(/^Bearer /i, "");
-    if (secret && secret.length>=32 && token && await sha256(token) === await sha256(secret)) {
+    if (
+      secret && secret.length >= 32 && token &&
+      await sha256(token) === await sha256(secret)
+    ) {
       db = serverDb();
     } else db = (await requireAdmin(req)).db;
   } catch {
@@ -56,7 +59,10 @@ export async function handleCareersMaintenance(req: Request) {
       }
     }
 
-    const queue = await db.from("team_photo_cleanup").select("path").order(
+    const queue = await db.from("team_photo_cleanup").select("path").lt(
+      "queued_at",
+      new Date(Date.now() - 3600000).toISOString(),
+    ).order(
       "queued_at",
     ).limit(100);
     if (queue.error) throw new Error("Could not read photo cleanup.");
@@ -70,7 +76,10 @@ export async function handleCareersMaintenance(req: Request) {
         failed++;
         continue;
       }
-      if (used.data?.length) continue;
+      if (used.data?.length) {
+        await db.from("team_photo_cleanup").delete().eq("path", row.path);
+        continue;
+      }
       const removed = await db.storage.from("admin-people-photos").remove([
         row.path,
       ]);

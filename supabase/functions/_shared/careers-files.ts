@@ -11,7 +11,7 @@ export function uploadExtension(
   const ext = file.name.toLowerCase().split(".").at(-1) || "";
   const types: Record<string, string[]> = kind === "resume"
     ? {
-      pdf: ["application/pdf"],
+      pdf: ["application/pdf", "application/octet-stream"],
       doc: ["application/msword", "application/octet-stream"],
       docx: [
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -25,7 +25,7 @@ export function uploadExtension(
       png: ["image/png"],
       webp: ["image/webp"],
     };
-  if (!types[ext]?.includes(file.type)) {
+  if ((!types[ext] || (file.type !== "" && !types[ext].includes(file.type)))) {
     throw new Error(
       kind === "resume"
         ? "Choose a PDF or Word (.doc/.docx) resume."

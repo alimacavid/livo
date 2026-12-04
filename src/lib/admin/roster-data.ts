@@ -234,6 +234,7 @@ export async function savePerson(person: Person, photo?: File) {
   if (photo) {
     const ext=photo.type==='image/png'?'png':photo.type==='image/webp'?'webp':'jpg';
     const path = `${person.id}/${crypto.randomUUID()}.${ext}`;
+    await rpc("admin_prepare_team_photo",{p_person:person.id,p_path:path});
     const uploaded = await db.storage.from("admin-people-photos").upload(path,photo,{contentType:photo.type,upsert:false});
     if(uploaded.error)throw new Error("Person saved; photo upload failed. Retry to upload the photo. "+uploaded.error.message);
     try{await rpc("admin_save_team_person",{p_person:{...profile,photo_path:path}});person.photo_path=path;}

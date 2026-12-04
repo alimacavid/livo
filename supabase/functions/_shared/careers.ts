@@ -77,7 +77,7 @@ export async function sha256(value: string | Uint8Array) {
 export async function rateHash(value: string) {
   const salt = Deno.env.get("CAREERS_RATE_SALT");
   if (!salt || salt.length < 32) {
-    throw new Error("Careers rate protection is not configured.");
+    throw new Error("Applications are temporarily unavailable. Please try again later.");
   }
   const key = await crypto.subtle.importKey(
     "raw",

@@ -23,7 +23,7 @@ New server secrets: CAREERS_RATE_SALT and CAREERS_RETENTION_SECRET, each random 
 
 Rate limits: 5/IP/hour, 2/email/day, 100 total/day. Stored quota identities are HMAC hashes, cleared after two days. Resume PDF/DOC/DOCX and optional JPEG/PNG/WebP photo: each <=5 MB, multipart <=11 MB. File signatures are validated; this is not antivirus scanning. Documents use private careers-private bucket, admin links expire after 5 minutes. Staff photos use existing private admin-people-photos bucket, 15-minute URLs.
 
-Deletion removes files before metadata. Failed deletes keep records for retry. Approval records a planned copy path first, so interrupted photo copies stay traceable. Hired people are excluded from the applicant retention purge. Ambiguous provider delivery is not resent automatically. No booking/confirmation function, price or SQL is changed live.
+Deletion removes files before metadata. Failed deletes keep records for retry. Staff uploads are registered for delayed cleanup before Storage writes, covering failed profile saves; cleanup waits an hour and skips photos still in use. Approval records a planned copy path first, so interrupted photo copies stay traceable. Hired people are excluded from the applicant retention purge. Ambiguous provider delivery is not resent automatically. No booking/confirmation function, price or SQL is changed live.
 
 ## Testing and preview
 Node unit suite; Deno Edge tests with mocks/intercepted provider calls; isolated PGlite migrations/RLS/lifecycle checks; 1440px + 390px browser fixtures, WCAG 2.2 AA axe and overflow checks. Photos/crop/remove, applicant review/approval, ZIP contents and Today/Team-up/Schedule contacts exercised. No live writes or notifications.

@@ -66,7 +66,10 @@ export function attachPhotoCrop(root: HTMLElement, initial?: string) {
     image.src = objectUrl;
   };
   root.querySelectorAll<HTMLInputElement>("input[type=file]").forEach((input) =>
-    input.onchange = () => void load(input.files?.[0])
+    input.onchange = () => {
+      void load(input.files?.[0]);
+      input.value = "";
+    }
   );
   [zoom, x, y].forEach((input) =>
     input.oninput = () => {
