@@ -11,6 +11,14 @@ export type Service = {
 export type Skill = { id: string; name: string; services: string[] };
 export type ServiceNeeds = { crew_size: number; required_skills: string[]; equipment_notes: string };
 export type Person = {
+  email?: string;
+  city?: string;
+  status?: 'staff' | 'applicant';
+  source?: 'livo_staff' | 'careers_page' | 'vorx';
+  availability?: {days:string[];sessions:string[]};
+  has_vehicle?: boolean;
+  has_drivers_license?: boolean;
+  claimed_skills?: string[];
   id: string;
   name: string;
   phone: string;
