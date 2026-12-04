@@ -2531,3 +2531,69 @@ button.danger:disabled {
 .email-typo { margin-bottom:16px; color:var(--purple); overflow-wrap:anywhere; }
 
 .price-input{position:relative;display:block}.price-input>span{position:absolute;left:14px;top:50%;transform:translateY(-50%);pointer-events:none}.price-input input{padding-left:30px;width:100%}.booking-sessions{display:flex;flex-wrap:wrap;gap:8px}.booking-sessions button{padding:12px;border:1px solid #d5ccdf;border-radius:10px;background:white;color:#482969}.booking-sessions button[aria-pressed="true"]{background:#482969;color:white}.booking-sessions button:disabled{background:#eee;color:#666;cursor:not-allowed}
+
+/* New booking: matching cards with compact, responsive field rows. */
+#new-booking-form .new-booking-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
+}
+#new-booking-form .new-booking-grid > .panel {
+  min-width: 0;
+  height: auto;
+  padding: 24px;
+}
+#new-booking-form h2 { margin: 0 0 22px; font-size: 20px; font-weight: 500; }
+#new-booking-form .field { margin: 0 0 18px; gap: 7px; font-weight: 400; }
+#new-booking-form input:not([type=checkbox]),
+#new-booking-form select { min-height: 46px; height: 46px; font-weight: 400; }
+#new-booking-form textarea { min-height: 76px; font-weight: 400; }
+#new-booking-form .booking-field-row { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; }
+#new-booking-form .address-unit-row { grid-template-columns: minmax(0,1fr) 110px; gap: 14px; }
+#new-booking-form .form-hint { margin: -8px 0 18px; }
+#new-booking-form .form-hint:empty { display: none; }
+#new-booking-form .addon-fieldset { border: 0; padding: 0; margin: 0 0 18px; min-width: 0; }
+#new-booking-form .addon-fieldset legend { padding: 0; font-size: 14px; font-weight: 400; margin-bottom: 9px; }
+#new-booking-form .addon-fieldset .form-hint { margin: 9px 0 0; }
+#new-booking-form .booking-sessions { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; }
+#new-booking-form .booking-sessions button { min-height: 64px; padding: 10px 8px; font-size: 13px; font-weight: 400; line-height: 1.5; }
+#new-booking-form input:disabled { background: #f1eff4; color: #6d6279; }
+#new-booking-form #new-addons { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 0 16px; }
+#new-booking-form #new-addons > p { grid-column: 1 / -1; margin: 0; }
+#new-booking-form .addon-choice { font-size: 13px; gap: 8px; padding: 8px 0; }
+#new-booking-form .addon-choice input[type=number] { width: 56px; }
+#new-booking-form .booking-team-hint { font-size: 12px; color: #6d6279; margin: 0; }
+#new-booking-form .create-booking-footer { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 20px 24px; }
+#new-booking-form .create-booking-footer p { margin: 0; font-size: 13px; }
+#new-booking-form .create-booking-footer .actions { flex-shrink: 0; }
+@media(max-width: 900px) {
+  #new-booking-form .new-booking-grid { grid-template-columns: minmax(0,1fr); }
+}
+@media(max-width: 480px) {
+  #new-booking-form .new-booking-grid > .panel { padding: 20px; }
+  #new-booking-form .service-option-row { grid-template-columns: minmax(0,1fr); gap: 0; }
+  #new-booking-form .address-unit-row { grid-template-columns: minmax(0,1fr) 90px; gap: 10px; }
+  #new-booking-form .city-postal-row { gap: 10px; }
+  #new-booking-form #new-addons { grid-template-columns: minmax(0,1fr); }
+  #new-booking-form .booking-sessions { grid-template-columns: minmax(0,1fr); }
+  #new-booking-form .booking-sessions button { min-height: 46px; text-align: left; padding: 10px 12px; }
+  #new-booking-form .create-booking-footer { padding: 18px 20px; gap: 12px; }
+  #new-booking-form .create-booking-footer p { font-size: 12px; }
+}
+
+#new-booking-form .date-session-row { grid-template-columns: 145px minmax(0,1fr); }
+#new-booking-form .booking-sessions button span,
+#new-booking-form .booking-sessions button small { display: block; }
+#new-booking-form .booking-sessions button small { font-size: 11px; margin-top: 3px; }
+#new-booking-form .price-notes-row { align-items: start; }
+@media(max-width: 1100px) {
+  #new-booking-form .date-session-row { grid-template-columns: minmax(0,1fr); gap: 0; }
+}
+@media(max-width: 480px) {
+  #new-booking-form .price-notes-row { grid-template-columns: minmax(0,1fr); gap: 0; }
+  #new-booking-form .booking-sessions button { display: flex; justify-content: space-between; gap: 8px; }
+  #new-booking-form .booking-sessions button small { margin: 0; }
+}
+#new-booking-form .booking-sessions button small { color: inherit; }
+#new-booking-form .date-session-row { align-items: start; }
+#new-booking-form .booking-sessions button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; }
+@media(max-width:480px) { #new-booking-form .booking-sessions button { flex-direction: row; justify-content: space-between; gap: 8px; } }
