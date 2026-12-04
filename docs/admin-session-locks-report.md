@@ -1,3 +1,5 @@
+> Current Bulk lock workflow and live schema status: see [admin-bulk-lock-report.md](admin-bulk-lock-report.md).
+
 # PR #34: session locking
 
 ## Behaviour

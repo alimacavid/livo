@@ -1,3 +1,4 @@
+import {bulkLockPlan,lockPreset,addLockMonths,lockDatePast} from "./bulk-lock";
 import {lockScopeServices,lockScopeIncludes} from "./lock-scope";
 import {icon} from "./icons";
 import {displaySessions,serviceMissing,matchesServiceFilter,monthDates,shiftMonth} from "./board-display";
@@ -19,6 +20,7 @@ import {
   saveServiceLength,
   setBlocks,
   setScheduleLocks,
+  applyBulkLocks,
   setLead,
 } from "./roster-data";
 import { ROSTER_SERVICES, SESSION_HOURS } from "./roster-catalog";
@@ -421,22 +423,22 @@ function lockBadges(state:Roster,date:string,session:Session) {
  const rows=state.blocks.filter(b=>b.date===date && b.session===session && b.blocked && b.team_id===null && lockScopeIncludes(lockService,b.service_id,ROSTER_SERVICES)),used=new Set<string>();
  const shown:typeof rows=[];
  for(const row of rows){if(used.has(row.scope))continue;const division=service(row.service_id||"")?.division,ids=ROSTER_SERVICES.filter(s=>s.division===division).map(s=>s.id),group=rows.filter(r=>ids.includes(r.service_id||"")&&r.internal_note===row.internal_note);if(division&&ids.length>1&&group.length===ids.length){group.forEach(r=>used.add(r.scope));shown.push({...row,service_id:"division:"+division});}else{used.add(row.scope);shown.push(row);}}
- return shown.map(b=>`<div class="scoped-lock"><strong>${icon("lock")} ${esc(b.service_id?.startsWith("division:")?ROSTER_SERVICES.find(s=>s.division===b.service_id!.slice(9))?.division_name||b.service_id:b.service_id?service(b.service_id)?.name||b.service_id:"All services")} locked</strong>${b.internal_note?`<p class="private-lock-note">Private: ${esc(b.internal_note)}</p>`:""}${document.body.dataset.page==="schedule"?`<button type="button" data-unlock-date="${date}" data-unlock-session="${session}" data-unlock-service="${esc(b.service_id||"")}">Unlock</button>`:""}</div>`).join("");
+ return shown.map(b=>`<div class="scoped-lock"><strong>${icon("lock")} ${esc(b.service_id?.startsWith("division:")?ROSTER_SERVICES.find(s=>s.division===b.service_id!.slice(9))?.division_name||b.service_id:b.service_id?service(b.service_id)?.name||b.service_id:"All services")} locked</strong>${b.internal_note?`<p class="private-lock-note">Private: ${esc(b.internal_note)}</p>`:""}${document.body.dataset.page==="schedule"?`<button type="button" ${lockDatePast(date)?"disabled":""} data-unlock-date="${date}" data-unlock-session="${session}" data-unlock-service="${esc(b.service_id||"")}">Unlock</button>`:""}</div>`).join("");
 }
 function weekTable(state:Roster,jobs:Booking[]) {
  const dates=Array.from({length:7},(_,i)=>datePlus(monday(chosenDate),i)),controls=document.body.dataset.page==="schedule";
- return `<div class="week-board panel"><table><caption>Week of ${esc(nice(dates[0]))}</caption><thead><tr><th scope="col">Day</th>${SESSIONS.map(s=>`<th scope="col">${s}<small>${SESSION_HOURS[s]}</small></th>`).join("")}</tr></thead><tbody>${dates.map(date=>`<tr><th scope="row">${controls?`<button type="button" class="day-lock-name" data-lock-day="${date}">${esc(nice(date))}</button>` : esc(nice(date))}</th>${SESSIONS.map(session=>{
+ return `<div class="week-board panel"><table><caption>Week of ${esc(nice(dates[0]))}</caption><thead><tr><th scope="col">Day</th>${SESSIONS.map(s=>`<th scope="col">${s}<small>${SESSION_HOURS[s]}</small></th>`).join("")}</tr></thead><tbody>${dates.map(date=>`<tr><th scope="row">${controls?`<button type="button" class="day-lock-name" ${lockDatePast(date)?"disabled":""} data-lock-day="${date}">${esc(nice(date))}</button>` : esc(nice(date))}</th>${SESSIONS.map(session=>{
  const booked=jobs.filter(b=>b.kind==="booking" && b.status!=="cancelled" && b.visit_date===date && displaySessions(b).includes(session)),badges=lockBadges(state,date,session),locked=lockedSession(state,date,session);
  const body=`${locked&&!badges?'<strong class="locked-label">Locked</strong>':""}${booked.map(b=>`<span class="week-job service-${esc(service(serviceOf(b,ROSTER_SERVICES)||"")?.division||"other")}"><strong>${esc(b.customer_name)}</strong><span>${esc(service(serviceOf(b,ROSTER_SERVICES)||"")?.name||bookingServiceName(b))}</span></span>`).join("") || (!badges&&!locked?"<span>Open</span>":"")}`;
- return `<td class="${locked||badges?"session-locked":""}">${controls?`<button type="button" class="week-lock-cell" data-lock-cell="${date}" data-lock-session="${session}" aria-label="${esc(nice(date)+" "+session+" · Lock settings")}">${body}<span class="lock-cell-hint">Lock settings</span></button>`: `<a href="${esc(adminHref("/admin/team-up?date="+date))}" aria-label="${esc(nice(date)+" "+session+" · Open Team-up")}">${body}</a>`}${badges}${booked.map(missingServiceTag).join("")}</td>`;
+ return `<td class="${locked||badges?"session-locked":""}">${controls?`<button type="button" class="week-lock-cell" ${lockDatePast(date)?"disabled":""} data-lock-cell="${date}" data-lock-session="${session}" aria-label="${esc(nice(date)+" "+session+" · Lock settings")}">${body}<span class="lock-cell-hint">Lock settings</span></button>`: `<a href="${esc(adminHref("/admin/team-up?date="+date))}" aria-label="${esc(nice(date)+" "+session+" · Open Team-up")}">${body}</a>`}${badges}${booked.map(missingServiceTag).join("")}</td>`;
  }).join("")}</tr>`).join("")}</tbody></table>${jobs.filter(b=>dates.includes(b.visit_date) && b.kind==="booking" && b.status!=="cancelled" && !displaySessions(b).length).map(b=>`<div class="week-unscheduled"><strong>${esc(b.customer_name)}</strong> · ${esc(b.visit_date)} · ${esc(sessionLabel(b))}${missingServiceTag(b)}</div>`).join("")}</div>`;
 }
 function monthBoard(state:Roster,jobs:Booking[]) {
  return `<section class="month-board panel"><h2>${esc(new Date(chosenDate.slice(0,7)+"-01T12:00:00Z").toLocaleDateString("en-CA",{timeZone:"UTC",month:"long",year:"numeric"}))}</h2><div class="month-weekdays">${["Mon","Tue","Wed","Thu","Fri","Sat","Sun"].map(d=>`<span>${d}</span>`).join("")}</div><div class="month-days">${monthDates(chosenDate).map(date=>{
  const dayJobs=jobs.filter(b=>b.kind==="booking"&&b.status!=="cancelled"&&b.visit_date===date);
- return `<article class="month-day ${date.slice(0,7)!==chosenDate.slice(0,7)?"outside-month":""}"><button type="button" class="day-lock-name" data-lock-day="${date}" aria-label="Lock or unlock ${esc(nice(date))}">${esc(nice(date))}</button>${SESSIONS.map(session=>{
+ return `<article class="month-day ${date.slice(0,7)!==chosenDate.slice(0,7)?"outside-month":""}"><button type="button" class="day-lock-name" ${lockDatePast(date)?"disabled":""} data-lock-day="${date}" aria-label="Lock or unlock ${esc(nice(date))}">${esc(nice(date))}</button>${SESSIONS.map(session=>{
  const booked=dayJobs.filter(b=>displaySessions(b).includes(session)),badges=lockBadges(state,date,session),locked=lockedSession(state,date,session);
- return `<div class="${locked||badges?"session-locked":""}"><button type="button" data-lock-cell="${date}" data-lock-session="${session}" class="month-session ${locked||badges?"month-locked":booked.length?"month-booked":"month-open"}"><span>${session}</span><small>${booked.length?booked.length+" booked"+(locked?" · Locked":""):locked?"Locked":"Open"}</small></button>${badges}</div>`;
+ return `<div class="${locked||badges?"session-locked":""}"><button type="button" ${lockDatePast(date)?"disabled":""} data-lock-cell="${date}" data-lock-session="${session}" class="month-session ${locked||badges?"month-locked":booked.length?"month-booked":"month-open"}"><span>${session}</span><small>${booked.length?booked.length+" booked"+(locked?" · Locked":""):locked?"Locked":"Open"}</small></button>${badges}</div>`;
  }).join("")}${dayJobs.filter(b=>!displaySessions(b).length).length?`<small>Needs time: ${dayJobs.filter(b=>!displaySessions(b).length).length}</small>`:""}${dayJobs.filter(b=>serviceMissing(b,ROSTER_SERVICES)).map(b=>`<span class="service-missing-tag">${esc(b.customer_name)} · Service missing – edit booking</span>`).join("")}<button type="button" data-month-day="${date}" class="text-action">Open day</button></article>`;
  }).join("")}</div></section>`;
 }
@@ -457,18 +459,47 @@ async function scheduleLockPanel(dates:string[],sessions:Session[],state:Roster)
  await setScheduleLocks(dates,sessions,true,note.value,select.value||null);el.close();await renderSchedule();
  });};
 }
+
+function bulkLockPanel(initialFrom?:string,initialTo?:string) {
+ const today=localParts().date,defaults=lockPreset("this-week"),from=initialFrom&&initialFrom>=today?initialFrom:defaults.from,to=initialTo&&initialTo>=from?initialTo:defaults.to;
+ const groups=[...new Set(ROSTER_SERVICES.map(s=>s.division))],weekdays=[[1,"Mon"],[2,"Tue"],[3,"Wed"],[4,"Thu"],[5,"Fri"],[6,"Sat"],[0,"Sun"]] as const;
+ const el=panel("Bulk lock",`<form id="bulk-lock-form"><p class="muted">Lock or unlock matching dates, sessions and services. Past Vancouver dates are unavailable.</p><div class="bulk-presets">${[["this-week","This week"],["next-week","Next week"],["this-month","This month"],["next-month","Next month"]].map(([value,label])=>`<button type="button" data-lock-preset="${value}">${label}</button>`).join("")}</div><div class="bulk-date-row"><label class="field">From<input name="from" type="date" min="${today}" required value="${from}"/></label><label class="field">To<input name="to" type="date" min="${from}" max="${addLockMonths(from,6)}" required value="${to}"/></label></div><p class="form-hint">Maximum range: six calendar months.</p><fieldset class="bulk-checkboxes"><legend>Days of week</legend>${weekdays.map(([value,label])=>`<label class="check"><input type="checkbox" name="weekdays" value="${value}" checked/>${label}</label>`).join("")}</fieldset><fieldset class="bulk-checkboxes"><legend>Sessions</legend>${SESSIONS.map(session=>`<label class="check"><input type="checkbox" name="sessions" value="${session}" checked/>${session}</label>`).join("")}</fieldset><fieldset class="bulk-services"><legend>Services</legend><label class="check bulk-all-services"><input type="checkbox" data-all-services checked/>All services</label><p id="bulk-services-count" role="status"></p><div class="bulk-service-grid">${groups.map(division=>{
+ const group=ROSTER_SERVICES.filter(s=>s.division===division);
+ return `<section class="bulk-service-group"><label class="check bulk-group-label"><input type="checkbox" data-bulk-group="${esc(division)}" checked/>${esc(group[0].division_name)}</label>${group.map(service=>`<label class="check"><input type="checkbox" name="services" value="${esc(service.id)}" data-service-group="${esc(division)}" checked/>${esc(service.name)}</label>`).join("")}</section>`;
+ }).join("")}</div></fieldset><label class="field">Private note (admin only)<textarea name="note" maxlength="50000"></textarea></label><div class="actions bulk-form-actions"><button type="button" class="primary" data-bulk-action="lock">Lock</button><button type="button" data-bulk-action="unlock">Unlock</button></div></form>`);
+ el.classList.add("bulk-lock-dialog");
+ const form=el.querySelector("form")!,all=form.querySelector<HTMLInputElement>("[data-all-services]")!,serviceInputs=[...form.querySelectorAll<HTMLInputElement>("[name=services]")],fromInput=form.elements.namedItem("from") as HTMLInputElement,toInput=form.elements.namedItem("to") as HTMLInputElement;
+ const refresh=()=>{
+ el.querySelector(".dialog-status")!.textContent="";
+ const selected=serviceInputs.filter(input=>input.checked).length;
+ all.checked=selected===serviceInputs.length;all.indeterminate=selected>0&&selected<serviceInputs.length;
+ form.querySelector("#bulk-services-count")!.textContent=selected+" service"+(selected===1?"":"s")+" selected";
+ form.querySelectorAll<HTMLInputElement>("[data-bulk-group]").forEach(input=>{const children=serviceInputs.filter(service=>service.dataset.serviceGroup===input.dataset.bulkGroup),count=children.filter(service=>service.checked).length;input.checked=count===children.length;input.indeterminate=count>0&&count<children.length;});
+ fromInput.min=localParts().date;toInput.min=fromInput.value||localParts().date;toInput.max=fromInput.value?addLockMonths(fromInput.value,6):"";
+ };
+ all.onchange=()=>{serviceInputs.forEach(input=>input.checked=all.checked);refresh();};
+ serviceInputs.forEach(input=>input.onchange=refresh);
+ form.querySelectorAll<HTMLInputElement>("[data-bulk-group]").forEach(group=>group.onchange=()=>{serviceInputs.filter(service=>service.dataset.serviceGroup===group.dataset.bulkGroup).forEach(service=>service.checked=group.checked);refresh();});
+ fromInput.onchange=refresh;toInput.onchange=refresh;
+ form.querySelectorAll<HTMLInputElement>("[name=weekdays],[name=sessions],[name=note]").forEach(input=>input.addEventListener("input",()=>{el.querySelector(".dialog-status")!.textContent="";}));
+ form.querySelectorAll<HTMLButtonElement>("[data-lock-preset]").forEach(button=>button.onclick=()=>{const preset=lockPreset(button.dataset.lockPreset!);fromInput.value=preset.from;toInput.value=preset.to;refresh();});
+ form.onsubmit=e=>e.preventDefault();refresh();
+ form.querySelectorAll<HTMLButtonElement>("[data-bulk-action]").forEach(button=>button.onclick=()=>{
+ void run(form,async()=>{
+ const f=new FormData(form),data=await load(),plan=bulkLockPlan({from:fromInput.value,to:toInput.value,weekdays:f.getAll("weekdays").map(Number),sessions:f.getAll("sessions") as Session[],services:f.getAll("services").map(String),allServices:all.checked,note:String(f.get("note")||"")},data.bookings,ROSTER_SERVICES),locking=button.dataset.bulkAction==="lock";
+ const preview=panel("Confirm bulk "+(locking?"lock":"unlock"),`<p class="bulk-preview-summary">${plan.sessionCount} session${plan.sessionCount===1?"":"s"} × ${plan.serviceCount} service${plan.serviceCount===1?"":"s"} will be ${locking?"locked":"unlocked"} · ${plan.bookedDays} ${plan.bookedDays===1?"day already has":"days already have"} bookings (stay booked)</p><p>${plan.dates.length} selected date${plan.dates.length===1?"":"s"} · ${esc(plan.from)} to ${esc(plan.to)} · ${plan.sessions.map(esc).join(", ")}</p>${plan.note&&locking?`<p class="private-lock-note">Private: ${esc(plan.note)}</p>`:""}<p class="muted">${plan.allServices?"All-service scope. Unlock also clears saved service-specific locks in this selection.":"Selected service scope. Broader all-service/team locks can still apply after an unlock."} Existing bookings stay booked. Changes save in batches of up to seven dates.</p><div class="actions"><button type="button" class="primary" data-confirm-bulk>Confirm</button><button type="button" data-cancel-bulk>Cancel</button></div>`);
+ preview.querySelector<HTMLButtonElement>("[data-cancel-bulk]")!.onclick=()=>preview.close();
+ preview.querySelector<HTMLButtonElement>("[data-confirm-bulk]")!.onclick=()=>void run(preview,async()=>{
+ await applyBulkLocks(plan,locking,(done,total)=>{preview.querySelector(".dialog-status")!.textContent="Saving batch "+done+" of "+total+"…";});preview.close();el.close();await renderSchedule();
+ });
+ });
+ });
+}
 function bindScheduleLocks(state:Roster) {
  root().querySelectorAll<HTMLButtonElement>("[data-lock-cell]").forEach(b=>b.onclick=()=>void scheduleLockPanel([b.dataset.lockCell!],[b.dataset.lockSession as Session],state));
- root().querySelectorAll<HTMLButtonElement>("[data-lock-day]").forEach(b=>b.onclick=()=>{
- const date=b.dataset.lockDay!,scopes=lockService?lockScopeServices(lockService,ROSTER_SERVICES):[""],all=SESSIONS.every(session=>scopes.every(scope=>state.blocks.some(block=>block.date===date&&block.session===session&&block.blocked&&block.team_id===null&&(block.service_id||"")===scope)));
- if(all)void run(b,async()=>{await setScheduleLocks([date],[...SESSIONS],false,undefined,lockService||null);await renderSchedule();});
- else void scheduleLockPanel([date],[...SESSIONS],state);
- });
+ root().querySelectorAll<HTMLButtonElement>("[data-lock-day]").forEach(b=>b.onclick=()=>bulkLockPanel(b.dataset.lockDay!,b.dataset.lockDay!));
  root().querySelectorAll<HTMLButtonElement>("[data-unlock-date]").forEach(b=>b.onclick=()=>void run(b,async()=>{await setScheduleLocks([b.dataset.unlockDate!],[b.dataset.unlockSession as Session],false,undefined,b.dataset.unlockService||null);await renderSchedule();}));
- root().querySelector<HTMLSelectElement>("#lock-service-scope")!.onchange=e=>{lockService=(e.target as HTMLSelectElement).value;void renderSchedule();};
- const dates=Array.from({length:7},(_,i)=>datePlus(monday(chosenDate),i));
- root().querySelector<HTMLButtonElement>("#lock-week")!.onclick=()=>void scheduleLockPanel(dates,[...SESSIONS],state);
- root().querySelector<HTMLButtonElement>("#unlock-week")!.onclick=e=>void run(e.currentTarget as HTMLElement,async()=>{await setScheduleLocks(dates,[...SESSIONS],false,undefined,lockService||null);await renderSchedule();});
+ root().querySelector<HTMLButtonElement>("#bulk-lock")!.onclick=()=>bulkLockPanel();
 }
 function previewAutoDay(state:Roster,jobs:Booking[]) {
  const date=chosenDate,plan=autoDayPlan(state,jobs,date,ROSTER_SERVICES);
@@ -510,7 +541,7 @@ export async function renderTeamUp() {
     const jobs = data.bookings.filter(b => b.visit_date === chosenDate && b.kind === "booking" && b.status !== "cancelled");
     const nextJobsDate = data.bookings.filter(b => b.kind === 'booking' && b.status !== 'cancelled' && b.visit_date > chosenDate).map(b => b.visit_date).sort()[0];
     const emptyDay = `<p class="empty-day-message">No jobs for this day</p><div class="empty-day-actions"><a class="button new-booking" href="${esc(adminHref('/admin/bookings/new?date='+encodeURIComponent(chosenDate)))}">+ New booking for this day</a><button type="button" id="next-jobs-day" ${nextJobsDate ? '' : 'disabled'}>Next day with jobs →</button></div>${nextJobsDate ? '' : '<p class="muted">No later jobs scheduled.</p>'}`;
-    const planningJob = (b:Booking) => `<div class="planning-job-wrap"><button type="button" draggable="true" class="planning-job service-${esc(service(serviceOf(b,ROSTER_SERVICES)||"")?.division || b.division || "other")} ${b.team_id?"planning-assigned":""}" data-plan-job="${esc(b.id)}"><strong>${esc(service(serviceOf(b,ROSTER_SERVICES)||"")?.name || bookingServiceName(b))}</strong><span>${esc(b.customer_name)}</span><span>${esc(formatAddress(b))}</span><span>${money(b.total)} · ${esc(teams.find(t=>t.team_id===b.team_id)?.name || (b.team_id?"Team off roster":"No team"))}</span><small>${esc(displaySessions(b).join(" + ") || sessionLabel(b))} · ${b.session_length??1} session(s)</small></button>${serviceMissing(b,ROSTER_SERVICES)?missingServiceTag(b):""}${!b.team_id && b.status!=="completed"?`<button type="button" class="text-action auto-team-job" data-auto-team="${esc(b.id)}">Auto team-up<span class="sr-only"> for ${esc(b.customer_name)}</span></button>`:""}</div>`;
+    const planningJob = (b:Booking) => `<div class="planning-job-wrap"><button type="button" draggable="true" class="planning-job service-${esc(service(serviceOf(b,ROSTER_SERVICES)||"")?.division || b.division || "other")} ${b.team_id?"planning-assigned":""}" data-plan-job="${esc(b.id)}"><strong>${esc(service(serviceOf(b,ROSTER_SERVICES)||"")?.name || bookingServiceName(b))}</strong><span>${esc(b.customer_name)}</span><span>${esc(formatAddress(b))}</span><span>${money(b.total)} · ${esc(teams.find(t=>t.team_id===b.team_id)?.name || (b.team_id?"Team off roster":"No team"))}</span><small>${esc(displaySessions(b).join(" + ") || sessionLabel(b))} · ${b.session_length??1} session${(b.session_length??1)===1?"":"s"}</small></button>${serviceMissing(b,ROSTER_SERVICES)?missingServiceTag(b):""}${!b.team_id && b.status!=="completed"?`<button type="button" class="text-action auto-team-job" data-auto-team="${esc(b.id)}">Auto team-up<span class="sr-only"> for ${esc(b.customer_name)}</span></button>`:""}</div>`;
     const available = state.people.filter((p) =>
       p.active &&
       !state.members.some((m) => m.date === chosenDate && m.person_id === p.id)
@@ -696,7 +727,7 @@ function jobCard(job: Booking) {
   }</small><span class="job-span-label">${
     oldEvening(job) ? "Evening (old)" : span.join(" + ")
   }${
-    !oldEvening(job) ? ` · ${job.session_length ?? 1} session(s)` : ""
+    !oldEvening(job) ? ` · ${job.session_length ?? 1} session${(job.session_length??1)===1?"":"s"}` : ""
   }</span></button>${missingServiceTag(job)}`;
 }
 function sessionCell(
@@ -733,11 +764,11 @@ function sessionCell(
         esc(team.team_id)
       }" data-day="${date}">Move lunch</button></div>`
       : ""
-  }<div class="session-actions"><button class="text-action" data-cell-block="${
+  }<div class="session-actions"><button ${lockDatePast(date)?"disabled":""} class="text-action" data-cell-block="${
     esc(global ? "all" : team.team_id)
   }" data-day="${date}" data-session="${session}" data-blocked="${blocked}">${
     blocked ? (global ? "Unblock for all teams" : "Unblock") : "Block"
-  }</button><button class="text-action" data-cell-note="${
+  }</button><button ${lockDatePast(date)?"disabled":""} class="text-action" data-cell-note="${
     esc(team.team_id)
   }" data-day="${date}" data-session="${session}">Note</button>${
     !blocked && !booked.length
@@ -751,7 +782,7 @@ function dayGrid(date: string, state: Roster, jobs: Booking[]) {
   const teams = state.daily.filter((t) => t.date === date);
   return `<section class="roster-day" data-schedule-day="${date}"><div class="section-head"><h2>${
     nice(date)
-  } · ${teams.length} teams working</h2><button data-global-block="${date}">Block for all teams</button></div><div class="team-schedule-grid"><div class="team-session-head"><span>Team</span>${
+  } · ${teams.length} team${teams.length===1?"":"s"} working</h2><button ${lockDatePast(date)?"disabled":""} data-global-block="${date}">Block for all teams</button></div><div class="team-schedule-grid"><div class="team-session-head"><span>Team</span>${
     SESSIONS.map((s) =>
       `<div><strong>${s}</strong><small>${SESSION_HOURS[s]}</small></div>`
     ).join("")
@@ -811,7 +842,7 @@ function dayGrid(date: string, state: Roster, jobs: Booking[]) {
             (p.active ? "" : " (off)")
           ).join(", "),
         )
-      }</p><p>${usedCount} of 3 sessions used</p><button data-team-day-block="${
+      }</p><p>${usedCount} of 3 sessions used</p><button ${lockDatePast(date)?"disabled":""} data-team-day-block="${
         esc(t.team_id)
       }" data-day="${date}">Block day</button></div>${cells}</article>`;
     }).join("") ||
@@ -883,7 +914,7 @@ export async function renderSchedule() {
             serviceFilter === s.id ? "selected" : ""
           }>${esc(s.name)}</option>`
         ).join("")
-      }</select></label><label class="service-filter">Only for service:<select id="lock-service-scope">${lockScopeOptions(lockService)}</select></label><span class="lock-week-range">Week of ${esc(nice(monday(chosenDate)))}</span><button id="lock-week">Lock week</button><button id="unlock-week">Unlock week</button></div><div class="schedule-queues">${
+      }</select></label><button class="primary" id="bulk-lock">Bulk lock</button></div><div class="schedule-queues">${
         queue("Needs a time", needs, "needs-time")
       }${queue("No team", noTeam, "no-team")}</div>${
         legacy.length ? queue("Evening (old)", legacy, "legacy-evening") : ""
@@ -1157,7 +1188,7 @@ async function assignmentPanel(
       if (session.selectedOptions[0]?.disabled) session.value = "";
       const description = f.querySelector(".assignment-length")!;
       description.textContent =
-        `${length} session(s), consecutive. Lunch stays in Midday.`;
+        `${length} session${length===1?"":"s"}, consecutive. Lunch stays in Midday.`;
       const previous = team.value || preferredTeam || job.team_id;
       team.innerHTML = '<option value="">No team</option>' +
         state.daily.filter((t) =>
@@ -1252,7 +1283,7 @@ async function jobTeamEditor(date: string, state: Roster, preferred?: Booking, a
       const length=serviceLength(state,svc);
       for(const option of [...session.options]) if(option.value) option.disabled=SESSIONS.indexOf(option.value as Session)+length>3 || SESSIONS.slice(SESSIONS.indexOf(option.value as Session),SESSIONS.indexOf(option.value as Session)+length).some(s=>state.blocks.some(b=>b.date===date && b.team_id===null && b.session===s && b.blocked && (!b.service_id || b.service_id===svc)));
       if(session.selectedOptions[0]?.disabled)session.value='';
-      form.querySelector('.job-needs')!.innerHTML=!job?'<p>Choose a job to see its needs.</p>':!svc?'<p class="error">Review this booking’s service before creating a team.</p>':`<h3>Job needs</h3><p>${esc(service(svc)?.name)} · ${length} session(s) · ${esc(job.city||city(job.address)||'Area not provided')}</p><ul><li>${shortage?'Warning: '+esc(crewWarning(state,svc,people)):'✓ Recommended crew size met'} (${people.length} / ${needs.crew_size})</li>${needs.required_skills.map(id=>`<li>${tags.has(id)?'✓':'✗'} ${esc(state.skills?.find(s=>s.id===id)?.name||id)} ${tags.has(id)?'met':'missing'}</li>`).join('')}<li>${hasLead?'✓ Active Lead selected':'✗ Active Lead must be selected'}</li></ul><p><strong>Vehicle / equipment:</strong> ${esc(needs.equipment_notes||'No notes')} <small>(admin check)</small></p>`;
+      form.querySelector('.job-needs')!.innerHTML=!job?'<p>Choose a job to see its needs.</p>':!svc?'<p class="error">Review this booking’s service before creating a team.</p>':`<h3>Job needs</h3><p>${esc(service(svc)?.name)} · ${length} session${length===1?"":"s"} · ${esc(job.city||city(job.address)||'Area not provided')}</p><ul><li>${shortage?'Warning: '+esc(crewWarning(state,svc,people)):'✓ Recommended crew size met'} (${people.length} / ${needs.crew_size})</li>${needs.required_skills.map(id=>`<li>${tags.has(id)?'✓':'✗'} ${esc(state.skills?.find(s=>s.id===id)?.name||id)} ${tags.has(id)?'met':'missing'}</li>`).join('')}<li>${hasLead?'✓ Active Lead selected':'✗ Active Lead must be selected'}</li></ul><p><strong>Vehicle / equipment:</strong> ${esc(needs.equipment_notes||'No notes')} <small>(admin check)</small></p>`;
       const serviceCovered=!!svc && people.some(p=>p.skills.some(id=>state.skills?.find(s=>s.id===id)?.services.includes(svc)));
       if(job && svc && !serviceCovered) form.querySelector('.job-needs')!.insertAdjacentHTML('beforeend','<p>✗ Service coverage missing</p>');
       (form.querySelector('[data-auto-pick]') as HTMLButtonElement).disabled=!svc;
