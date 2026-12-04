@@ -16,9 +16,10 @@ test('email shortcuts preserve the local part and typo suggestions never alter u
 test('unit is separate from the Google street address and formatted once with city',()=>{
  const result=addressParts({formattedAddress:'1205-2789 Shaughnessy St, Port Coquitlam, BC, Canada',addressComponents:[{longText:'1205',types:['subpremise']},{longText:'2789',types:['street_number']},{longText:'Shaughnessy Street',shortText:'Shaughnessy St',types:['route']},{longText:'Port Coquitlam',types:['locality']},{longText:'V3C 3A7',types:['postal_code']},{longText:'Canada',shortText:'CA',types:['country']}]});
  assert.equal(result.address,'2789 Shaughnessy St');assert.equal(result.unit,'1205');assert.equal(result.city,'Port Coquitlam');
- assert.equal(formatAddress(result),'Unit 1205 – 2789 Shaughnessy St, Port Coquitlam');
- assert.equal(formatAddress({unit:'Suite 1205',address:'2789 Shaughnessy St, Port Coquitlam',city:'Port Coquitlam'}),'Unit 1205 – 2789 Shaughnessy St, Port Coquitlam');
+ assert.equal(formatAddress(result),'#1205 – 2789 Shaughnessy St, Port Coquitlam');
+ assert.equal(formatAddress({unit:'#1205',address:'2789 Shaughnessy St',city:'Port Coquitlam'}),'#1205 – 2789 Shaughnessy St, Port Coquitlam');
+ assert.equal(formatAddress({unit:'Suite 1205',address:'2789 Shaughnessy St, Port Coquitlam',city:'Port Coquitlam'}),'#1205 – 2789 Shaughnessy St, Port Coquitlam');
  assert.equal(formatAddress({address:'Old address, Vancouver, BC',city:'Vancouver'}),'Old address, Vancouver, BC');
  const message=crewMessage({id:'fixture',kind:'booking',status:'confirmed',crew_lead_id:null,customer_name:'Alex Example',visit_date:'2026-12-03',visit_time:'Morning',address:result.address,unit:result.unit,city:result.city,access_notes:null,items:[]});
- assert(message.includes('Unit 1205 – 2789 Shaughnessy St, Port Coquitlam'));
+ assert(message.includes('#1205 – 2789 Shaughnessy St, Port Coquitlam'));
 });
