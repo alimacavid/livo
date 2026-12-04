@@ -29,3 +29,5 @@ Deletion removes files before metadata. Failed deletes keep records for retry. S
 Node unit suite; Deno Edge tests with mocks/intercepted provider calls; isolated PGlite migrations/RLS/lifecycle checks; 1440px + 390px browser fixtures, WCAG 2.2 AA axe and overflow checks. Photos/crop/remove, applicant review/approval, ZIP contents and Today/Team-up/Schedule contacts exercised. No live writes or notifications.
 
 Real careers submission, applicant actions, profile metadata saves and export require Claude to apply/deploy the reviewed backend. Until then the form keeps answers on an unavailable endpoint; it never pretends a real submission succeeded. Screenshots use labelled isolated example data, not live people/training dates. Existing photo example is an existing site asset.
+
+The obsolete public/careers.html is removed: Netlify Pretty URLs otherwise selects it before careers/index.html. All site links use /careers. No redirect configuration changed.
