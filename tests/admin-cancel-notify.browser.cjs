@@ -157,6 +157,8 @@ const token =
     await result("Cancelled · text sent · email sent");
     assert.equal(notices, 1);
     await open("/admin/bookings/detail?id=" + id(2));
+    await page.locator("#booking-form [name=admin_service_id]").selectOption("house-cleaning/regular-cleaning");
+    await page.locator("#booking-form [name=visit_date]").fill(new Date(Date.now()+86400000).toISOString().slice(0,10));
     await page.getByLabel("Status", { exact: true }).selectOption("cancelled");
     await page
       .getByRole("button", { name: "Save changes", exact: true })
@@ -194,6 +196,8 @@ const token =
     );
     mode = "log";
     await open("/admin/bookings/detail?id=" + id(6));
+    await page.locator("#booking-form [name=admin_service_id]").selectOption("house-cleaning/regular-cleaning");
+    await page.locator("#booking-form [name=visit_date]").fill(new Date(Date.now()+86400000).toISOString().slice(0,10));
     await page.getByLabel("Status", { exact: true }).selectOption("cancelled");
     await page
       .getByRole("button", { name: "Save changes", exact: true })

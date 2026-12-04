@@ -1,3 +1,9 @@
+import {bookingEditIdentity} from "./booking-edit";
+import {ROSTER_SERVICES} from "./roster-catalog";
+import {serviceOf} from "./roster-model";
+import { adminReturnPath, adminLoginPath } from "./auth-routing";
+import { attachCrewText } from "./phase2";
+import { renderSchedule, renderPeople, renderTeamUp, attachTeamAssignment } from './roster-ui';
 import { notifyCancellation } from "./cancel-notify";
 import { confirmBooking } from "./confirm";
 import { keepSignedIn } from "./session-storage";
@@ -19,7 +25,8 @@ import {
   money,
   phone,
   city,
-  travel,
+  bookingTravel,
+  formatAddress,
   localParts,
   lateMinutes,
   timeKnown,
@@ -32,6 +39,7 @@ import {
   priceBreakdown,
   bookingServiceName,
   bookingStartTime,
+  bookingWindow,
   type Booking,
   type Data,
 } from "./model";
@@ -150,15 +158,15 @@ function service(b: Booking) {
 function job(b: Booking, index = 1) {
   const lead = data.staff.find((s) => s.id === b.crew_lead_id),
     late = lateMinutes(b),
-    fee = travel(b.address);
+    fee = bookingTravel(b);
   const start = bookingStartTime(b);
-  const time = start
+  const time = bookingWindow(b) === "Evening (old)" ? "Evening (old)" : start
     ? new Intl.DateTimeFormat("en-CA", {
         timeZone: "America/Vancouver",
         hour: "numeric",
         minute: "2-digit",
       }).format(start)
-    : (typeof b.visit_time === "string" && b.visit_time) || "Time needed";
+    : bookingWindow(b) || "Time needed";
   const division = typeof b.division === "string" ? b.division : "";
   const glyph = division.includes("junk")
     ? "truck"
@@ -169,7 +177,7 @@ function job(b: Booking, index = 1) {
         : division.includes("detail")
           ? "sparkles"
           : "broom";
-  return `<article class="job" role="row" data-booking-id="${esc(b.id)}"><div class="job-number" role="cell"><span>${index}</span></div><div class="service" role="cell"><span class="service-glyph">${icon(glyph)}</span><div>${link(detailPath(b), esc(service(b)), "job-title")}<div class="chips">${fee === 35 ? '<span class="chip travel-chip">+$35 travel</span>' : fee === null && b.address?.trim() ? '<span class="chip gray">Check city</span>' : ""}${b.kind === "quote" ? '<span class="chip gray">Quote request</span>' : ""}</div></div></div><div class="job-customer" role="cell"><span>${esc(b.customer_name)}</span><small>${esc(b.address?.trim() ? city(b.address) || "Unknown area" : "No address")}</small></div><div class="timing" role="cell"><strong>${esc(time)}</strong><small class="job-date">${esc(b.visit_date)}</small>${!timeKnown(b) ? '<span class="chip amber">Time needed</span>' : ""}</div><div class="crew" role="cell"><div class="crew-line">${icon("person", "crew-person")}<span class="crew-label">Crew:</span><span class="${lead ? "" : "unassigned"}">${esc(lead?.name || (b.crew_lead_id ? "Unknown crew" : "Unassigned"))}</span>${lead ? `<a class="call" href="tel:${esc(phone(lead.phone))}" aria-label="Call ${esc(lead.name)}">${icon("phone")}</a>` : ""}</div>${late ? `<span class="late-tag">${icon("alert")}${late} min late</span>` : ""}</div><div class="job-status" role="cell">${chip(b)}</div><div class="amount" role="cell"><strong>${b.kind === "quote" ? "Quote" : money(b.total)}</strong><span class="chip payment-chip ${b.is_paid === true ? "green" : b.is_paid === false ? "red" : "gray"}">${b.is_paid === true ? "Paid" : b.is_paid === false ? "Unpaid" : "Unknown"}</span></div><div class="job-menu" role="cell"><details><summary aria-label="Booking options for ${esc(b.customer_name)}">${icon("more")}</summary><div>${link(detailPath(b), "Open booking")}${b.status !== "cancelled" ? `<button type="button" class="cancel-menu" data-cancel-booking="${esc(b.id)}">Cancel</button>` : document.querySelector('[data-tab="cancelled"][aria-pressed="true"]') ? `<button type="button" class="cancel-menu" data-delete-booking="${esc(b.id)}">Delete permanently</button>` : ""}</div></details></div></article>`;
+  return `<article class="job" role="row" data-booking-id="${esc(b.id)}"><div class="job-number" role="cell"><span>${index}</span></div><div class="service" role="cell"><span class="service-glyph">${icon(glyph)}</span><div>${link(detailPath(b), esc(service(b)), "job-title")}<div class="chips">${fee === 35 ? '<span class="chip travel-chip">+$35 travel</span>' : fee === null && b.address?.trim() ? '<span class="chip gray">Check city</span>' : ""}${b.kind === "quote" ? '<span class="chip gray">Quote request</span>' : ""}</div></div></div><div class="job-customer" role="cell"><span>${esc(b.customer_name)}</span><small>${esc(b.address?.trim() ? b.city || city(b.address) || "Unknown area" : "No address")}</small></div><div class="timing" role="cell"><strong>${esc(time)}</strong><small class="job-date">${esc(b.visit_date)}</small>${!timeKnown(b) ? '<span class="chip amber">Time needed</span>' : ""}</div><div class="crew" role="cell"><div class="crew-line">${icon("person", "crew-person")}<span class="crew-label">Crew:</span><span class="${lead ? "" : "unassigned"}">${esc(lead?.name || (b.crew_lead_id ? "Unknown crew" : "Unassigned"))}</span>${lead ? `<a class="call" href="tel:${esc(phone(lead.phone))}" aria-label="Call ${esc(lead.name)}">${icon("phone")}</a>` : ""}</div>${late ? `<span class="late-tag">${icon("alert")}${late} min late</span>` : ""}</div><div class="job-status" role="cell">${chip(b)}</div><div class="amount" role="cell"><strong>${b.kind === "quote" ? "Quote" : money(b.total)}</strong><span class="chip payment-chip ${b.is_paid === true ? "green" : b.is_paid === false ? "red" : "gray"}">${b.is_paid === true ? "Paid" : b.is_paid === false ? "Unpaid" : "Unknown"}</span></div><div class="job-menu" role="cell"><details><summary aria-label="Booking options for ${esc(b.customer_name)}">${icon("more")}</summary><div>${link(detailPath(b), "Open booking")}${b.status !== "cancelled" ? `<button type="button" class="cancel-menu" data-cancel-booking="${esc(b.id)}">Cancel</button>` : document.querySelector('[data-tab="cancelled"][aria-pressed="true"]') ? `<button type="button" class="cancel-menu" data-delete-booking="${esc(b.id)}">Delete permanently</button>` : ""}</div></details></div></article>`;
 }
 function renderJob(b: Booking, index: number) {
   try {
@@ -350,7 +358,7 @@ function bookingDetail() {
     content.innerHTML = '<p class="empty">Booking not found.</p>';
     return;
   }
-  content.innerHTML = `<p>${link("/admin/bookings", "← Bookings")}</p><div class="split"><div class="stack"><section class="panel"><h2>${esc(service(b))}</h2><div class="chips">${chip(b)}${b.kind === "quote" ? '<span class="chip">Quote request</span>' : ""}</div><dl class="detail-list"><dt>Customer</dt><dd>${link(customerPath(b.customer_phone), esc(b.customer_name))}<br/><a href="tel:${esc(phone(b.customer_phone))}">${esc(b.customer_phone)}</a><br/>${b.customer_email ? `<a href="mailto:${esc(encodeURIComponent(b.customer_email))}">${esc(b.customer_email)}</a>` : "<span class=muted>No email provided</span>"}</dd><dt>Address</dt><dd>${esc(b.address?.trim() || "No address")}</dd><dt>Service</dt><dd>${esc([b.division, b.sub_service, b.tier].filter(Boolean).join(" · "))}</dd><dt>Visit</dt><dd>${esc(b.visit_date)} · ${esc(b.visit_time)}</dd><dt>Access notes</dt><dd>${esc(b.access_notes || "None")}</dd><dt>Booking notes</dt><dd>${esc(b.notes || "None")}</dd><dt>Quote details</dt><dd>${esc(b.description || "None")}${b.photos?.length ? `<p>${b.photos.length} photo(s) stored privately.</p>` : ""}</dd></dl></section><section class="panel"><h2>Service & add-ons</h2>${priceDetails(b)}</section></div><section class="panel"><h2>Manage booking</h2><form id="booking-form"><label class="field">Status<select name="status">${Object.entries(
+  content.innerHTML = `<p>${link("/admin/bookings", "← Bookings")}</p><div class="split"><div class="stack"><section class="panel"><h2>${esc(service(b))}</h2><div class="chips">${chip(b)}${b.kind === "quote" ? '<span class="chip">Quote request</span>' : ""}</div><dl class="detail-list"><dt>Customer</dt><dd>${link(customerPath(b.customer_phone), esc(b.customer_name))}<br/><a href="tel:${esc(phone(b.customer_phone))}">${esc(b.customer_phone)}</a><br/>${b.customer_email ? `<a href="mailto:${esc(encodeURIComponent(b.customer_email))}">${esc(b.customer_email)}</a>` : "<span class=muted>No email provided</span>"}</dd><dt>Address</dt><dd>${esc(formatAddress(b) || "No address")}</dd><dt>Service</dt><dd>${esc([b.division, b.sub_service, b.tier].filter(Boolean).join(" · "))}</dd><dt>Visit</dt><dd>${esc(b.visit_date)} · ${esc(b.visit_time === "Evening" ? "Evening (old)" : b.visit_time)}</dd><dt>Access notes</dt><dd>${esc(b.access_notes || "None")}</dd><dt>Booking notes</dt><dd>${esc(b.notes || "None")}</dd><dt>Quote details</dt><dd>${esc(b.description || "None")}${b.photos?.length ? `<p>${b.photos.length} photo(s) stored privately.</p>` : ""}</dd></dl></section><section class="panel"><h2>Service & add-ons</h2>${priceDetails(b)}</section></div><section class="panel"><h2>Manage booking</h2><form id="booking-form"><label class="field">Status<select name="status">${Object.entries(
     STATUS,
   )
     .map(
@@ -367,8 +375,15 @@ function bookingDetail() {
     )
     .join(
       "",
-    )}</select></label><label class="field">Visit date<input name="visit_date" type="date" value="${esc(b.visit_date)}" required/></label><label class="field">Time / arrival window<input name="visit_time" value="${esc(b.visit_time)}" maxlength="80" required/></label><label class="field">Agreed start (Vancouver time)<input name="start_local" type="datetime-local" value="${b.scheduled_start_at ? localInput(b.scheduled_start_at) : ""}"/></label><small>Optional. Otherwise lateness starts at the end of the existing arrival window.</small><label class="field">Payment<select name="payment" ${b.kind === "quote" ? "disabled" : ""}><option value="unknown" ${b.is_paid == null ? "selected" : ""}>Unknown</option><option value="paid" ${b.is_paid === true ? "selected" : ""}>Paid</option><option value="unpaid" ${b.is_paid === false ? "selected" : ""}>Unpaid</option></select></label><label class="field">Internal notes<textarea name="admin_notes" maxlength="10000">${esc(b.admin_notes)}</textarea></label><div class="actions"><button class="primary" type="submit">Save changes</button></div><p class="muted">Other changes do not send SMS or email. Cancellation notices are optional.</p><div class="cancel-row">${b.status === "cancelled" ? `<button type="button" class="danger" data-delete-booking="${esc(b.id)}">Delete permanently</button>` : '<button type="button" class="danger" id="cancel">Cancel booking</button>'}</div></form></section></div>`;
+    )}</select></label><label class="field">Service for scheduling<select name="admin_service_id" required><option value="">Choose a service</option>${ROSTER_SERVICES.map(s=>`<option value="${esc(s.id)}" ${s.id===serviceOf(b,ROSTER_SERVICES)?"selected":""}>${esc(s.name)}</option>`).join("")}</select></label><label class="field">Visit date<input name="visit_date" type="date" min="${localParts().date}" value="${esc(b.visit_date)}" required/></label><label class="field">Time / arrival window<input name="visit_time" value="${esc(b.visit_time === "Evening" ? "Evening (old)" : b.visit_time)}" maxlength="80" required/></label><label class="field">Agreed start (Vancouver time)<input name="start_local" type="datetime-local" value="${b.scheduled_start_at ? localInput(b.scheduled_start_at) : ""}"/></label><small>Optional. Otherwise lateness starts at the end of the existing arrival window.</small><label class="field">Payment<select name="payment" ${b.kind === "quote" ? "disabled" : ""}><option value="unknown" ${b.is_paid == null ? "selected" : ""}>Unknown</option><option value="paid" ${b.is_paid === true ? "selected" : ""}>Paid</option><option value="unpaid" ${b.is_paid === false ? "selected" : ""}>Unpaid</option></select></label><label class="field">Internal notes<textarea name="admin_notes" maxlength="10000">${esc(b.admin_notes)}</textarea></label><div class="actions"><button class="primary" type="submit">Save changes</button></div><p class="muted">Only cancellation can send customer notices, after confirmation.</p><div class="cancel-row">${b.status === "cancelled" ? `<button type="button" class="danger" data-delete-booking="${esc(b.id)}">Delete permanently</button>` : '<button type="button" class="danger" id="cancel">Cancel booking</button>'}</div></form></section></div>`;
+  attachCrewText(b, data);
+  attachTeamAssignment(b);
   const form = $("booking-form") as HTMLFormElement;
+  const editDate=form.elements.namedItem("visit_date") as HTMLInputElement;
+  editDate.onfocus=()=>{editDate.min=localParts().date;};
+  editDate.oninput=()=>editDate.setCustomValidity("");
+  editDate.addEventListener("invalid",()=>{editDate.setCustomValidity("Choose today or a later date (Vancouver time).");feedback.textContent="Choose today or a later date (Vancouver time).";feedback.className="error";});
+
   form.onsubmit = async (e) => {
     e.preventDefault();
     const f = new FormData(form),
@@ -383,11 +398,13 @@ function bookingDetail() {
         throw new Error("Agreed start must be on the visit date.");
       if (!String(f.get("visit_time")).trim())
         throw new Error("Enter a time or arrival window.");
+      const identity=bookingEditIdentity(String(f.get("visit_date")),String(f.get("admin_service_id")||""),ROSTER_SERVICES);
       await updateBooking(b.id, {
+        ...identity,
         status,
         crew_lead_id: String(f.get("crew_lead_id")) || null,
-        visit_date: String(f.get("visit_date")),
-        visit_time: String(f.get("visit_time")).trim(),
+        ...(b.team_id && String(f.get("visit_date")) !== b.visit_date ? { team_id: null } : {}),
+        visit_time: String(f.get("visit_time")).trim() === "Evening (old)" ? "Evening" : String(f.get("visit_time")).trim(),
         scheduled_start_at: start ? fromVancouver(start) : null,
         admin_notes: String(f.get("admin_notes")),
         ...(b.kind === "quote"
@@ -489,7 +506,7 @@ function customerDetail() {
   const rows = history(data, p, c.id),
     detail = data.details.find((d) => d.phone === p),
     places = data.places.filter((a) => a.customer_id === c.id),
-    addresses = [...new Set(rows.map((b) => b.address).filter(Boolean))];
+    addresses = [...new Set(rows.map((b) => formatAddress(b)).filter(Boolean))];
   content.innerHTML = `<div class="section-head"><p>${link("/admin/customers", "← Customers")}</p>${link(`/admin/bookings/new?customer=${encodeURIComponent(p)}`, `${icon("plus")}New booking`, "button new-booking")}</div><div class="split"><div class="stack"><section class="panel"><h2>${esc(c.name || p)}</h2><p><a href="tel:${esc(p)}">${esc(p)}</a><br/>${c.email ? `<a href="mailto:${esc(encodeURIComponent(c.email))}">${esc(c.email)}</a>` : "<span class=muted>No email provided</span>"}<br/>${esc(c.company)}</p><div class="money-row"><span>Total spent · paid, non-cancelled jobs</span><strong>${money(rows.filter((b) => b.kind === "booking" && b.is_paid === true && b.status !== "cancelled").reduce((n, b) => n + b.total, 0))}</strong></div>${!c.id ? '<p class="muted">Booking contact. No saved My LIVO account.</p>' : ""}</section><section class="panel"><h2>Saved addresses</h2>${places.length ? places.map((a) => `<h3>${esc(a.label)}</h3><p>${esc(a.address)}<br/><small>${esc(a.access_notes)}</small></p>`).join("") : '<p class="muted">No saved addresses.</p>'}<h3>Addresses from requests</h3>${addresses.map((a) => `<p>${esc(a)}</p>`).join("") || "<p>None.</p>"}</section></div><section class="panel"><h2>Customer notes & tags</h2><form id="customer-form"><label class="field">Internal notes<textarea name="notes" maxlength="10000">${esc(detail?.notes)}</textarea></label><fieldset><legend>Tags</legend><div class="checkboxes">${TAGS.map((t) => `<label><input type="checkbox" name="tags" value="${t}" ${detail?.tags.includes(t) ? "checked" : ""}/>${t}</label>`).join("")}</div></fieldset><div class="actions"><button class="primary">Save customer details</button></div></form></section></div><div class="section-head"><h2>Bookings</h2></div>${customerBookings(rows.filter((b) => b.kind === "booking"))}${rows.some((b) => b.kind === "quote") ? `<div class="section-head"><h2>Quote requests</h2></div>${jobs(rows.filter((b) => b.kind === "quote"))}` : ""}`;
   const form = $("customer-form") as HTMLFormElement;
   form.onsubmit = (e) => {
@@ -508,6 +525,10 @@ function render() {
   (
     ({
       today,
+      schedule: () => { void renderSchedule(); },
+      people: () => { void renderPeople(); },
+      team: () => { void renderPeople(); },
+      "team-up": () => { void renderTeamUp(); },
       bookings: bookingList,
       "booking-detail": bookingDetail,
       "booking-new": () =>
@@ -531,7 +552,7 @@ async function login() {
   const { data: auth } = await db.auth.getUser();
   if (auth.user) {
     if (isAdmin(auth.user)) {
-      location.replace("/admin");
+      location.replace(adminReturnPath(new URLSearchParams(location.search).get("next")));
       return;
     }
     location.replace("/");
@@ -559,7 +580,7 @@ async function login() {
         location.replace("/");
         return;
       }
-      location.assign("/admin");
+      location.assign(adminReturnPath(new URLSearchParams(location.search).get("next")));
     } catch (error) {
       feedback.textContent = (error as Error).message;
       feedback.className = "error";
@@ -645,7 +666,7 @@ async function boot() {
       ) {
         content.hidden = true;
         clearInterval(timer);
-        location.replace(event === "SIGNED_OUT" ? "/admin/login" : "/");
+        location.replace(event === "SIGNED_OUT" ? adminLoginPath(location.pathname + location.search) : "/");
       }
     });
   data = await load();

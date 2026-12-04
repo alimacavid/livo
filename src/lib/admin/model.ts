@@ -1,3 +1,4 @@
+export {formatAddress} from "../../../supabase/functions/_shared/address.ts";
 export const STATUS = {
   pending: "Booked",
   confirmed: "Confirmed",
@@ -51,6 +52,9 @@ export type Booking = {
   customer_phone: string;
   customer_email: string;
   address?: string | null;
+  city?: string | null;
+  postal_code?: string | null;
+  unit?: string | null;
   visit_date: string;
   visit_time: string;
   items: {
@@ -74,6 +78,11 @@ export type Booking = {
   description?: string | null;
   photos?: string[] | null;
   crew_lead_id?: string | null;
+  team_id?: string | null;
+  session?: 'Morning' | 'Midday' | 'Afternoon' | 'Evening' | null;
+  admin_service_id?: string | null;
+  session_length?: number;
+  crew_notified_at?: string | null;
   admin_notes?: string | null;
   is_paid?: boolean | null;
   paid_at?: string | null;
@@ -203,12 +212,16 @@ export function bookingMatchesTab(
 // Arrival windows come from the site's service catalogue. Unknown windows need an agreed time.
 const END_MINUTES: Record<string, number> = {
   Morning: 630,
-  Midday: 810,
-  Afternoon: 990,
+  Midday: 840,
+  Afternoon: 1020,
   "Early Turnover": 780,
   "Standard Turnover": 900,
   "Late Turnover": 960,
 };
+export function bookingWindow(b: Booking) {
+  if (b.session === 'Evening' || (!b.session && b.visit_time === 'Evening')) return 'Evening (old)';
+  return b.session === undefined ? b.visit_time : b.session || 'Needs a time';
+}
 export function lateMinutes(b: Booking, now = new Date()) {
   if (b.visit_date !== localParts(now).date) return 0;
   if (b.kind !== "booking" || !["pending", "confirmed"].includes(b.status))
@@ -216,20 +229,20 @@ export function lateMinutes(b: Booking, now = new Date()) {
   const start = bookingStartTime(b);
   if (start) return Math.max(0, Math.floor((+now - +start) / 60000));
   const p = localParts(now),
-    end = END_MINUTES[b.visit_time];
+    end = END_MINUTES[bookingWindow(b)];
   if (end === undefined) return 0;
   // Calendar-day arithmetic avoids the device timezone; actual agreed instants use UTC above.
   const days = (Date.parse(p.date) - Date.parse(b.visit_date)) / 86400000;
   return Math.max(0, Math.floor(days * 1440 + p.minutes - end));
 }
 export function timeKnown(b: Booking) {
-  return !!bookingStartTime(b) || END_MINUTES[b.visit_time] !== undefined;
+  return !!bookingStartTime(b) || END_MINUTES[bookingWindow(b)] !== undefined;
 }
 export function timeOrder(b: Booking) {
   const start = bookingStartTime(b);
   return start
     ? localParts(start).minutes
-    : (END_MINUTES[b.visit_time] ?? 1440);
+    : (END_MINUTES[bookingWindow(b)] ?? 1440);
 }
 export function city(address: string | null | undefined = "") {
   if (typeof address !== "string") return "";
@@ -267,13 +280,20 @@ export function travel(address?: string | null) {
   const c = city(address);
   return !c ? null : NO_FEE_CITIES.includes(c) ? 0 : 35;
 }
+export function cityTravelFee(value?: string | null) {
+  const name=value?.trim();
+  return !name ? null : NO_FEE_CITIES.some(c=>c.toLowerCase()===name.toLowerCase()) ? 0 : 35;
+}
+export function bookingTravel(b: Booking) {
+  return b.city?.trim() ? cityTravelFee(b.city) : travel(b.address);
+}
 export function priceBreakdown(b: Booking) {
   const items = bookingItems(b.items);
   const hasTravel = items.some((i) => /^travel fee$/i.test(i.svcName));
   const hasDiscount = items.some((i) =>
     /discount/i.test(i.svcName + " " + i.group),
   );
-  const fee = hasTravel ? 0 : b.kind === "booking" ? travel(b.address) : null;
+  const fee = hasTravel ? 0 : b.kind === "booking" ? bookingTravel(b) : null;
   const itemsTotal = items.reduce(
     (sum, i) => sum + (Number.isFinite(i.price) ? i.price : 0),
     0,

@@ -192,6 +192,8 @@ const token =
       .waitFor();
     assert.equal(await page.locator(".price-difference").count(), 0);
     assert((await page.locator("#content").innerText()).includes("-$69"));
+    await page.locator("#booking-form [name=admin_service_id]").selectOption("house-cleaning/regular-cleaning");
+    await page.locator("#booking-form [name=visit_date]").fill(new Date(Date.now()+86400000).toISOString().slice(0,10));
     await page.getByLabel("Status", { exact: true }).selectOption("cancelled");
     await page.getByRole("button", { name: "Save changes" }).click();
     await page.getByRole("dialog").waitFor();

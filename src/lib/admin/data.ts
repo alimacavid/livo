@@ -1,8 +1,9 @@
+import { adminLoginPath } from "./auth-routing";
 import { createClient } from "@supabase/supabase-js";
 import { adminStorage } from "./session-storage";
 import { fixtures } from "./fixtures";
 import { isAdmin, type Booking, type Data, type Detail } from "./model";
-import type { NewBookingPayload } from "./new-booking";
+import { validateBookingDate, type NewBookingPayload } from "./new-booking";
 const production = ["livoland.com", "www.livoland.com"].includes(
   location.hostname,
 );
@@ -32,7 +33,7 @@ export async function guard() {
   if (demo) return true;
   const { data, error } = await db.auth.getUser();
   if (error || !isAdmin(data.user)) {
-    location.replace("/");
+    location.replace(!data.user || error ? adminLoginPath(location.pathname + location.search) : "/");
     return false;
   }
   return true;
@@ -79,7 +80,25 @@ export async function load(): Promise<Data> {
 function saveDemo() {
   sessionStorage.setItem("livo-admin-demo", JSON.stringify(memory));
 }
+export async function crewText(body: Record<string, unknown>) {
+  if (demo) throw new Error('Fixture mode uses a local preview only.');
+  if (!(await guard())) throw new Error('Admin session required.');
+  const { data, error } = await db.functions.invoke('admin-crew-text', { body });
+  if (error) {
+    const payload = await error.context?.json?.().catch(() => null);
+    throw new Error(payload?.error || error.message);
+  }
+  if (data.error) throw new Error(data.error);
+  return data;
+}
 export async function updateBooking(id: string, patch: Partial<Booking>) {
+  const validateEdit=()=>{
+    if(patch.visit_date!==undefined){
+      validateBookingDate(patch.visit_date);
+      if(!patch.admin_service_id?.trim())throw new Error("Choose a service before saving this booking.");
+    }
+  };
+  validateEdit();
   if (demo) {
     const b = memory!.bookings.find((b) => b.id === id);
     if (!b) throw new Error("Booking not found.");
@@ -88,6 +107,7 @@ export async function updateBooking(id: string, patch: Partial<Booking>) {
     return;
   }
   if (!(await guard())) throw new Error("Admin session required.");
+  validateEdit();
   const { data, error } = await db
     .from("bookings")
     .update(patch)
@@ -141,6 +161,8 @@ export async function createBooking(
   id: string,
   payload: NewBookingPayload,
 ): Promise<string> {
+  validateBookingDate(payload.visit_date);
+  if(!payload.admin_service_id?.trim())throw new Error("Choose a service and service option before saving.");
   // Keep a stable UUID across retries so a lost response cannot create two jobs.
   const row = { ...payload, id, kind: "booking", status: "confirmed" };
   if (demo) {
@@ -154,6 +176,7 @@ export async function createBooking(
     return id;
   }
   if (!(await guard())) throw new Error("Admin session required.");
+  validateBookingDate(payload.visit_date);
   const { data, error } = await db
     .from("bookings")
     .insert(row)
