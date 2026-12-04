@@ -31,7 +31,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
  assert.equal((await rpc('house/regular',today,(await db.query(`select ($1::date+61)::text d`,[today])).rows[0].d)).length,186);
  await assert.rejects(rpc('house/regular',today,(await db.query(`select ($1::date+62)::text d`,[today])).rows[0].d),/62 days/);
  await assert.rejects(rpc('missing'),/valid service/);await assert.rejects(rpc('house/regular',day,today),/62 days/);
- const insert=async(time='Midday',service='house/regular',session='Afternoon')=>db.query(`insert into bookings(kind,visit_date,visit_time,session,admin_service_id,division,sub_service) values ('booking',$1,$2,$3,$4,'house','regular')`,[day,time,session,service]);
+ const insert=async(time='Midday',service='house/regular',session=null)=>db.query(`insert into bookings(kind,visit_date,visit_time,session,admin_service_id,division,sub_service) values ('booking',$1,$2,$3,$4,'house','regular')`,[day,time,session,service]);
  // Service-role Edge inserts have no admin app claim and must be guarded too.
  await db.exec(`grant insert on bookings to service_role,anon;grant usage on sequence bookings_id_seq to service_role,anon;set role service_role;`);
  await assert.rejects(insert(),/That time is no longer available/);await db.exec('reset role');
@@ -40,6 +40,8 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
  await assert.rejects(insert('Standard Turnover'),/That time is no longer available/);
  await assert.rejects(insert('Morning'),/That time is no longer available/);
  await assert.rejects(insert('Midday','junk/pickup'),/That time is no longer available/);
+ await assert.rejects(insert('Afternoon','house/regular','Midday'),/That time is no longer available/);
+ await assert.rejects(insert('Afternoon','junk/pickup'),/That time is no longer available/);
  await insert('Afternoon');await assert.rejects(insert('Evening'),/That time is no longer available/);
  await db.exec(`set request.jwt.claims='{"app_metadata":{"role":"admin"}}';`);await insert('Midday');
  await db.exec(`set request.jwt.claims='{}';`);

@@ -40,6 +40,8 @@ begin
  -- Serialize inserts against the existing admin lock/unlock functions.
  perform pg_catalog.pg_advisory_xact_lock(7420162);
  if new.visit_date < (now() at time zone 'America/Vancouver')::date
+  or (new.admin_service_id is not null and new.admin_service_id is distinct from chosen_service)
+  or (new.session is not null and new.session is distinct from chosen_session)
   or (new.kind='booking' and (new.visit_date is null or chosen_session is null))
   or exists(select 1 from public.session_blocks b where b.date=new.visit_date
    and b.session=chosen_session and b.blocked
