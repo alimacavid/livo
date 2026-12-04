@@ -1,4 +1,5 @@
 import { phone, city, travel, cityTravelFee, type Booking } from "./model.ts";
+import {SESSIONS} from './roster-model.ts';
 
 export type AdminService = {
   id: string;
@@ -125,17 +126,10 @@ export function buildNewBooking(
       input.date
   )
     throw new Error("Choose a valid visit date.");
-  const exactTime = /^([01]\d|2[0-3]):[0-5]\d$/.test(input.time);
-  if (!exactTime && !service.times.some((t) => t.id === input.time))
+  if (!(service.division === 'airbnb-cleaning' ? service.times.some(t=>t.id===input.time) : SESSIONS.includes(input.time as any)))
     throw new Error(
-      "Choose an arrival window or enter a 24-hour time, such as 09:00.",
+      "Choose an available session or Airbnb arrival window.",
     );
-  if (
-    exactTime &&
-    (!context.scheduledStart ||
-      !Number.isFinite(Date.parse(context.scheduledStart)))
-  )
-    throw new Error("Enter a valid agreed start time.");
   if (
     !input.price.trim() ||
     !/^\d+$/.test(input.price) ||
@@ -210,7 +204,7 @@ export function buildNewBooking(
     notes: input.notes.trim(),
     ...(context.customerId ? { customer_id: context.customerId } : {}),
     ...(context.placeId ? { place_id: context.placeId } : {}),
-    scheduled_start_at: exactTime ? context.scheduledStart! : null,
+    scheduled_start_at: null,
     is_paid: false,
     first_time_discount: false,
   };

@@ -146,17 +146,7 @@ test("quote-based service requires an explicit agreed total and persists reconci
     300,
   );
 });
-test("exact start times need a resolved timestamp; windows leave the timestamp unset", () => {
-  assert.throws(() =>
-    buildNewBooking({ ...input, time: "09:00" }, catalog, context),
-  );
-  const row = buildNewBooking({ ...input, time: "09:00" }, catalog, {
-    ...context,
-    scheduledStart: "2026-07-28T16:00:00Z",
-  });
-  assert.equal(row.scheduled_start_at, "2026-07-28T16:00:00Z");
-  assert.equal(
-    buildNewBooking(input, catalog, context).scheduled_start_at,
-    null,
-  );
+test("new bookings require sessions; typed times are rejected", () => {
+ assert.throws(()=>buildNewBooking({...input,time:"09:00"},catalog,{...context,scheduledStart:"2026-07-28T16:00:00Z"}));
+ assert.equal(buildNewBooking(input,catalog,context).scheduled_start_at,null);
 });

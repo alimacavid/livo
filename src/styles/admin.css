@@ -2529,3 +2529,5 @@ button.danger:disabled {
 .email-domains[hidden],.email-typo[hidden] { display:none; }
 .email-domains button,.email-typo button { min-height:44px; padding:8px 12px; }
 .email-typo { margin-bottom:16px; color:var(--purple); overflow-wrap:anywhere; }
+
+.price-input{position:relative;display:block}.price-input>span{position:absolute;left:14px;top:50%;transform:translateY(-50%);pointer-events:none}.price-input input{padding-left:30px;width:100%}.booking-sessions{display:flex;flex-wrap:wrap;gap:8px}.booking-sessions button{padding:12px;border:1px solid #d5ccdf;border-radius:10px;background:white;color:#482969}.booking-sessions button[aria-pressed="true"]{background:#482969;color:white}.booking-sessions button:disabled{background:#eee;color:#666;cursor:not-allowed}

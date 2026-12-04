@@ -1,6 +1,9 @@
+import {loadRoster} from "./roster-data";
+import {SESSIONS,mappedSession,type Roster} from "./roster-model";
+import {bookingSessionState} from "./new-booking-sessions";
 import { attachEmailShortcuts } from "./email-shortcuts";
 import { attachAddressAutocomplete } from "./address-autocomplete";
-import { createBooking, adminHref } from "./data";
+import { createBooking, adminHref, load } from "./data";
 import {
   buildNewBooking,
   suggestedPrice,
@@ -48,7 +51,7 @@ export function renderNewBooking(
   const back = customer
     ? `/admin/customers/detail?phone=${encodeURIComponent(customer.phone)}`
     : "/admin/bookings";
-  content.innerHTML = `<div class="section-head"><p>${helpers.link(back, customer ? "← Customer" : "← Bookings")}</p></div><form id="new-booking-form"><div class="split new-booking-grid"><section class="panel"><h2>Customer & location</h2><label class="field">Customer name<input name="customer_name" autocomplete="name" required maxlength="120" value="${esc(customer?.name)}"/></label><label class="field">Phone<input name="customer_phone" type="tel" autocomplete="tel" required maxlength="30" value="${esc(customer?.phone)}"/></label><label class="field">Email (optional)<input name="customer_email" type="email" autocomplete="email" maxlength="200" value="${esc(customer?.email)}"/></label><div id="email-domains" class="email-domains" role="group" aria-label="Email domain shortcuts" hidden></div><div id="email-typo" class="email-typo" role="status" hidden></div><div class="address-unit-row"><div class="admin-address-field"><label class="field">Address<input name="address" autocomplete="street-address" required maxlength="300" list="customer-addresses" value="${esc(savedPlace?.address || previous?.address)}" aria-describedby="address-status"/></label><div id="admin-address-suggestions" class="address-suggestions" hidden></div></div><label class="field unit-field">Unit / Suite<input name="unit" autocomplete="address-line2" maxlength="20" value="${esc(previous?.address === savedPlace?.address || !savedPlace ? previous?.unit : "")}"/></label></div><p id="address-status" class="form-hint" role="status">Enter address, city and postal code. Suggestions appear after 3 characters when available.</p><label class="field">City<input name="city" autocomplete="address-level2" required maxlength="120" value="${esc(previous?.address === savedPlace?.address || !savedPlace ? previous?.city || city(savedPlace?.address || previous?.address) : city(savedPlace.address))}"/></label><label class="field">Postal code (optional)<input name="postal_code" autocomplete="postal-code" maxlength="20" value="${esc(previous?.address === savedPlace?.address || !savedPlace ? previous?.postal_code : "")}"/></label><p id="travel-status" class="form-hint" role="status"></p><datalist id="customer-addresses">${
+  content.innerHTML = `<div class="section-head"><p>${helpers.link(back, customer ? "← Customer" : "← Bookings")}</p></div><form id="new-booking-form"><div class="split new-booking-grid"><section class="panel"><h2>Customer & location</h2><label class="field">Customer name<input name="customer_name" autocomplete="name" required maxlength="120" value="${esc(customer?.name)}"/></label><label class="field">Phone<input name="customer_phone" type="tel" autocomplete="tel" required maxlength="30" value="${esc(customer?.phone)}"/></label><label class="field">Email (optional)<input name="customer_email" type="email" autocomplete="email" maxlength="200" value="${esc(customer?.email)}"/></label><p id="email-error" class="error" role="alert" hidden></p><div id="email-domains" class="email-domains" role="group" aria-label="Email domain shortcuts" hidden></div><div id="email-typo" class="email-typo" role="status" hidden></div><div class="address-unit-row"><div class="admin-address-field"><label class="field">Address<input name="address" autocomplete="street-address" required maxlength="300" list="customer-addresses" value="${esc(savedPlace?.address || previous?.address)}" aria-describedby="address-status"/></label><div id="admin-address-suggestions" class="address-suggestions" hidden></div></div><label class="field unit-field">Unit / Suite<input name="unit" autocomplete="address-line2" maxlength="20" value="${esc(previous?.address === savedPlace?.address || !savedPlace ? previous?.unit : "")}"/></label></div><p id="address-status" class="form-hint" role="status">Enter address, city and postal code. Suggestions appear after 3 characters when available.</p><label class="field">City<input name="city" autocomplete="address-level2" required maxlength="120" value="${esc(previous?.address === savedPlace?.address || !savedPlace ? previous?.city || city(savedPlace?.address || previous?.address) : city(savedPlace.address))}"/></label><label class="field">Postal code (optional)<input name="postal_code" autocomplete="postal-code" maxlength="20" value="${esc(previous?.address === savedPlace?.address || !savedPlace ? previous?.postal_code : "")}"/></label><p id="travel-status" class="form-hint" role="status"></p><datalist id="customer-addresses">${
     customer
       ? data.places
           .filter((p) => p.customer_id === customer.id)
@@ -57,15 +60,7 @@ export function renderNewBooking(
           )
           .join("")
       : ""
-  }</datalist><label class="field">Date<input name="visit_date" type="date" required value="${visitDate}"/></label><label class="field">Time<input name="visit_time" required maxlength="80" list="admin-time-options" placeholder="Arrival window or 09:00"/></label><datalist id="admin-time-options"></datalist><p class="form-hint">Enter a 24-hour start time or choose the service’s arrival window. Times use Vancouver time.</p></section><section class="panel"><h2>Service & crew</h2><label class="field">Service<select name="service" id="new-service" required><option value="">Choose a service</option>${catalog.services.map((s) => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join("")}</select></label><label class="field">Service option<select name="tier" id="new-tier" required><option value="">Choose a service first</option></select></label><fieldset class="addon-fieldset"><legend>Add-ons</legend><div id="new-addons"><p class="muted">Choose a service to see available add-ons.</p></div></fieldset><label class="field">Total price (CAD)<input name="price" type="number" min="0" max="2147483647" step="1" required inputmode="numeric"/></label><p class="form-hint">Final whole-dollar total, including selected add-ons and travel. You can edit the suggested price.</p><p id="price-suggestion" class="form-hint" aria-live="polite"></p><label class="field">Crew lead<select name="crew"><option value="">Unassigned</option>${data.staff
-    .filter((s) => s.active)
-    .map(
-      (s) =>
-        `<option value="${esc(s.id)}">${esc(s.name)} · ${esc(s.role)}</option>`,
-    )
-    .join(
-      "",
-    )}</select></label><label class="field">Notes<textarea name="notes" maxlength="10000"></textarea></label></section></div><section class="panel create-booking-footer"><p>Saved as <strong>Confirmed</strong> and <strong>Unpaid</strong>. No SMS or email will be sent.</p><div class="actions"><button class="button new-booking" type="submit">Create booking</button>${helpers.link(back, "Back", "button")}</div></section></form>`;
+  }</datalist><label class="field">Date<input name="visit_date" type="date" required value="${visitDate}"/></label><fieldset class="addon-fieldset"><legend>Session</legend><input name="visit_time" type="hidden"/><div id="booking-sessions" class="booking-sessions"></div><p id="session-status" class="form-hint" role="status"></p></fieldset></section><section class="panel"><h2>Service & team</h2><label class="field">Service<select name="service" id="new-service" required><option value="">Choose a service</option>${catalog.services.map((s) => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join("")}</select></label><label class="field">Service option<select name="tier" id="new-tier" required><option value="">Choose a service first</option></select></label><fieldset class="addon-fieldset"><legend>Add-ons</legend><div id="new-addons"><p class="muted">Choose a service to see available add-ons.</p></div></fieldset><label class="field">Total price (CAD)<span class="price-input"><span aria-hidden="true">$</span><input name="price" type="number" min="0" max="2147483647" step="1" required inputmode="numeric"/></span></label><p class="form-hint">Final whole-dollar total, including selected add-ons and travel. You can edit the suggested price.</p><p id="price-suggestion" class="form-hint" aria-live="polite"></p><p>Team: assigned in Team-up · <a id="new-team-link" href="${adminHref("/admin/team-up?date="+visitDate)}">Open Team-up</a></p><label class="field">Notes<textarea name="notes" maxlength="10000"></textarea></label></section></div><section class="panel create-booking-footer"><p>Saved as <strong>Confirmed</strong> and <strong>Unpaid</strong>. No SMS or email will be sent.</p><div class="actions"><button class="button new-booking" type="submit">Create booking</button>${helpers.link(back, "Back", "button")}</div></section></form>`;
   const form = document.getElementById("new-booking-form") as HTMLFormElement;
   const field = <
     T extends HTMLInputElement | HTMLSelectElement = HTMLInputElement,
@@ -86,6 +81,32 @@ export function renderNewBooking(
         return [a.id, a.qty ? Number(el.value) : el.checked ? 1 : 0];
       }),
     );
+  let roster:Roster|undefined;
+  let jobs=data.bookings;
+  let availabilityError=false;
+  const hours:Record<string,string>={Morning:"8:00–10:30",Midday:"11:00–2:00",Afternoon:"2:30–5:00"};
+  const refreshSessions=()=>{
+    const service=selected(),date=field("visit_date").value;
+    (document.getElementById("new-team-link") as HTMLAnchorElement).href=adminHref("/admin/team-up?date="+encodeURIComponent(date));
+    const options=service?.division==='airbnb-cleaning'?service.times:SESSIONS.map(id=>({id,sub:hours[id]}));
+    const container=document.getElementById("booking-sessions")!;
+    container.replaceChildren();
+    let selectedAvailable=false;
+    for(const option of options){
+      const session=mappedSession(option.id);
+      const state=roster && service && session?bookingSessionState(roster,jobs,date,service.id,session):{available:false,label:''};
+      const button=document.createElement('button');button.type='button';button.dataset.bookingSession=option.id;
+      button.disabled=!state.available;button.setAttribute('aria-pressed',String(field("visit_time").value===option.id));
+      button.textContent=option.id+' '+option.sub+(state.label?' · '+state.label:'');
+      if(state.available && field("visit_time").value===option.id)selectedAvailable=true;
+      button.onclick=()=>{field("visit_time").value=option.id;refreshSessions();};container.append(button);
+    }
+    if(!selectedAvailable)field("visit_time").value='';
+    document.getElementById("session-status")!.textContent=availabilityError?'Availability could not be checked. Try again before saving.':!service?'Choose a service to see available sessions.':!roster?'Checking availability…':'Vancouver time. Midday includes the crew lunch.';
+  };
+  field("visit_date").addEventListener('change',refreshSessions);
+  refreshSessions();
+  loadRoster().then(value=>{roster=value;refreshSessions();}).catch(()=>{availabilityError=true;refreshSessions();});
   let overridden = false,
     working = false;
   const requestId = crypto.randomUUID();
@@ -106,7 +127,7 @@ export function renderNewBooking(
     document.getElementById("price-suggestion")!.textContent =
       total === null
         ? "Quote-based service: enter the agreed final total."
-        : `Catalogue suggestion: ${money(total)}${overridden ? " · Your entered total is retained." : ""}`;
+        : `Catalogue suggestion: $${total.toLocaleString("en-CA")}${overridden ? " · Your entered total is retained." : ""}`;
   };
   serviceSelect.onchange = () => {
     const s = selected();
@@ -127,11 +148,7 @@ export function renderNewBooking(
           )
           .join("")
       : '<p class="muted">No add-ons for this service.</p>';
-    document.getElementById("admin-time-options")!.innerHTML = s
-      ? s.times
-          .map((t) => `<option value="${esc(t.id)}">${esc(t.sub)}</option>`)
-          .join("")
-      : "";
+    refreshSessions();
     document
       .querySelectorAll("#new-addons input")
       .forEach((el) => el.addEventListener("input", refreshPrice));
@@ -139,7 +156,7 @@ export function renderNewBooking(
   };
   tierSelect.onchange = refreshPrice;
   field("city").addEventListener("input",refreshPrice);
-  attachEmailShortcuts(field("customer_email"),document.getElementById("email-domains")!,document.getElementById("email-typo")!);
+  attachEmailShortcuts(field("customer_email"),document.getElementById("email-domains")!,document.getElementById("email-typo")!,document.getElementById("email-error")!);
   attachAddressAutocomplete({input:field("address"),unit:field("unit"),city:field("city"),postal:field("postal_code"),container:document.getElementById("admin-address-suggestions")!,status:document.getElementById("address-status")!,changed:refreshPrice});
   refreshPrice();
   price.addEventListener("input", () => {
@@ -167,7 +184,7 @@ export function renderNewBooking(
         date: field("visit_date").value,
         time: field("visit_time").value.trim(),
         price: price.value,
-        crew: field("crew").value,
+        crew: "",
         notes: field("notes").value,
       };
       const linked = customerRows(data).find(
@@ -181,14 +198,17 @@ export function renderNewBooking(
                 input.address.trim().toLowerCase(),
           )
         : undefined;
-      const exactTime = /^([01]\d|2[0-3]):[0-5]\d$/.test(input.time);
+      if(!input.time)throw new Error("Choose an available session.");
+      working=true;
+      button.disabled=true;
+      const [freshRoster,freshData]=await Promise.all([loadRoster(),load()]);
+      const session=mappedSession(input.time);
+      if(!session || !bookingSessionState(freshRoster,freshData.bookings,input.date,input.service,session).available)
+        throw new Error("That time is no longer available, please pick another.");
       const payload = buildNewBooking(input, catalog, {
         activeCrewIds: data.staff.filter((s) => s.active).map((s) => s.id),
         customerId: linked?.id,
         placeId: place?.id,
-        scheduledStart: exactTime
-          ? helpers.fromVancouver(input.date + "T" + input.time)
-          : undefined,
       });
       working = true;
       button.disabled = true;
