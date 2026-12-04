@@ -1,3 +1,4 @@
+import { attachPhotoCrop } from "./photo-crop";
 import {
   type ApplicationInput,
   validateApplication,
@@ -12,23 +13,20 @@ attachEmailShortcuts(
   form.querySelector("[data-email-domains]")!,
   form.querySelector("[data-email-typo]")!,
 );
-let requestId = crypto.randomUUID(), photoURL = "";
-form.querySelector<HTMLInputElement>("[name=photo]")!.onchange = (e) => {
-  const file = (e.target as HTMLInputElement).files?.[0],
-    preview = form.querySelector<HTMLImageElement>("[data-application-photo]")!;
-  if (photoURL) URL.revokeObjectURL(photoURL);
-  preview.hidden = true;
-  if (file) {
-    try {
-      uploadExtension(file, "photo");
-      photoURL = URL.createObjectURL(file);
-      preview.src = photoURL;
-      preview.hidden = false;
-    } catch (error) {
-      status.textContent = (error as Error).message;
-    }
-  }
-};
+let requestId = crypto.randomUUID();
+const photoEditor = attachPhotoCrop(
+  form.querySelector<HTMLElement>("[data-careers-photo-editor]")!,
+  undefined,
+  {
+    maxBytes: 5 * 1024 * 1024,
+    onChange: () => {
+      requestId = crypto.randomUUID();
+    },
+  },
+);
+window.addEventListener("pagehide", (event) => {
+  if (!event.persisted) photoEditor.dispose();
+});
 // Changing a failed submission creates a new idempotency key; an unchanged retry keeps its ID.
 form.addEventListener("input", () => {
   requestId = crypto.randomUUID();
@@ -57,7 +55,7 @@ form.onsubmit = async (event) => {
     };
     const normalized = validateApplication(input),
       resume = fields.get("resume") as File,
-      photo = fields.get("photo") as File;
+      photo = photoEditor.file;
     uploadExtension(resume, "resume");
     if (photo?.size) uploadExtension(photo, "photo");
     const body = new FormData();
