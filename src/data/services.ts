@@ -419,7 +419,7 @@ export const DIVISIONS: Division[] = [
     subs: [
       {
         slug: 'post-construction-cleaning',
-        name: 'Home Renovations & New Builds',
+        name: 'Post-Construction Cleaning – Residential',
         short: 'Final clean after the trades finish.',
         desc: 'Renovations leave fine dust on every surface. We remove construction dust, stickers and paint spots from floors, trim and fixtures so the home is ready to live in. Send photos for a straightforward quote.',
         image: postRenovation,
@@ -446,7 +446,7 @@ export const DIVISIONS: Division[] = [
       },
       {
         slug: 'commercial-construction-cleaning',
-        name: 'Commercial Construction & Fit-Outs',
+        name: 'Post-Construction Cleaning – Commercial',
         short: 'Rough clean, final clean or handover touch-up.',
         desc: 'Construction cleaning for offices, stores and new commercial units. We walk the site and quote each phase separately: rough clean, final clean and touch-up before handover.',
         image: postRenovation,
