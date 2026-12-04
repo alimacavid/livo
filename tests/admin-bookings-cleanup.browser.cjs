@@ -50,7 +50,7 @@ const template = JSON.parse(
     const page = await context.newPage();
     page.on("pageerror", (e) => errors.push(e.message));
     await page.goto(base + "/admin/bookings/?demo=1&tab=past");
-    await page.waitForSelector("#remove-selected");
+    await page.waitForSelector("#archive-selected");
     assert.equal(await page.locator("#results .job").count(), 3);
     assert.equal(
       await page
@@ -80,15 +80,14 @@ const template = JSON.parse(
       "true",
     );
     await page.reload();
-    await page.waitForSelector("#remove-selected");
+    await page.waitForSelector("#archive-selected");
     assert.equal(
       await page.locator('[data-sort="oldest"]').getAttribute("aria-pressed"),
       "true",
     );
     await page.locator("#select-all-past").check();
-    await page
-      .getByRole("button", { name: "Remove selected", exact: true })
-      .click();
+    if (!await page.locator('#bulk-actions details').evaluate(el => el.open)) await page.locator('#bulk-actions summary').click();
+    await page.locator('#remove-selected').click();
     assert.match(
       await page.locator("dialog").innerText(),
       /3 bookings selected/,
@@ -126,9 +125,8 @@ const template = JSON.parse(
       path: `../admin-bookings-cleanup-${width}.png`,
       fullPage: true,
     });
-    await page
-      .getByRole("button", { name: "Remove selected", exact: true })
-      .click();
+    if (!await page.locator('#bulk-actions details').evaluate(el => el.open)) await page.locator('#bulk-actions summary').click();
+    await page.locator('#remove-selected').click();
     await page.locator("dialog input").fill("DELETE");
     await page.screenshot({
       path: `../admin-bookings-remove-${width}.png`,
@@ -168,6 +166,7 @@ const template = JSON.parse(
       rows,
     );
     await page.goto(base + "/admin/bookings/detail/?demo=1&id=past-a");
+    await page.locator(".cancel-row summary").click();
     await page.locator('[data-delete-booking="past-a"]').click();
     await page.locator("dialog input").fill("DELETE");
     await page.locator('dialog [value="confirm"]').click();

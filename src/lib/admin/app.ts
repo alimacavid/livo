@@ -1,5 +1,5 @@
-import { removable, sortBookings } from "./booking-cleanup";
-import { removeBookings } from "./data";
+import { removable, sortBookings, archiveCsv } from "./booking-cleanup";
+import { removeBookings, archiveBookings } from "./data";
 import { confirmRemoval } from "./confirm";
 import { bookingEditIdentity } from "./booking-edit";
 import { ROSTER_SERVICES } from "./roster-catalog";
@@ -75,6 +75,30 @@ const detailPath = (b: Booking) =>
 const customerPath = (p: string) =>
   `/admin/customers/detail?phone=${encodeURIComponent(phone(p))}`;
 
+content.addEventListener("click", async event => {
+  const button = event.target instanceof Element ? event.target.closest<HTMLButtonElement>("[data-archive-booking], [data-restore-booking]") : null;
+  if (!button || button.disabled) return;
+  button.disabled = true;
+  const archiving = !!button.dataset.archiveBooking;
+  const filters = [...content.querySelectorAll<HTMLInputElement | HTMLSelectElement>(".filters input[id], .filters select[id], #archive-search")].map(el => ({id:el.id,value:el.value}));
+  try {
+    await archiveBookings([button.dataset.archiveBooking || button.dataset.restoreBooking!], archiving);
+    data = await load(); render();
+    for (const filter of filters) { const el = document.getElementById(filter.id) as HTMLInputElement | null; if (el) el.value = filter.value; }
+    if (filters.length) document.getElementById(filters[0].id)?.dispatchEvent(new Event("change", {bubbles:true}));
+    feedback.className = "";
+    feedback.textContent = archiving ? "Booking archived. History kept." : "Booking restored.";
+  } catch (error) { feedback.className = "error"; feedback.textContent = (error as Error).message; }
+  finally { button.disabled = false; }
+});
+function bookingActions(b: Booking) {
+  return b.archived_at
+    ? `<button type="button" class="primary" data-restore-booking="${esc(b.id)}">Restore</button>`
+    : removable(b, localParts().date) ? `<button type="button" class="primary" data-archive-booking="${esc(b.id)}">Archive</button>` : "";
+}
+function bookingMore(b: Booking) {
+  return `${!b.archived_at && b.status !== "cancelled" ? `<button type="button" class="cancel-menu" data-cancel-booking="${esc(b.id)}">Cancel</button>` : ""}${removable(b, localParts().date) ? `<button type="button" class="cancel-menu" data-delete-booking="${esc(b.id)}">Delete permanently</button>` : ""}`;
+}
 content.addEventListener("click", async (event) => {
   const button = (
     event.target instanceof Element
@@ -189,7 +213,7 @@ function job(b: Booking, index = 1) {
         : division.includes("detail")
           ? "sparkles"
           : "broom";
-  return `<article class="job" role="row" data-booking-id="${esc(b.id)}"><div class="job-number" role="cell"><span>${index}</span></div><div class="service" role="cell"><span class="service-glyph">${icon(glyph)}</span><div>${link(detailPath(b), esc(service(b)), "job-title")}<div class="chips">${fee === 35 ? '<span class="chip travel-chip">+$35 travel</span>' : fee === null && b.address?.trim() ? '<span class="chip gray">Check city</span>' : ""}${b.kind === "quote" ? '<span class="chip gray">Quote request</span>' : ""}</div></div></div><div class="job-customer" role="cell"><span>${esc(b.customer_name)}</span><small>${esc(b.address?.trim() ? b.city || city(b.address) || "Unknown area" : "No address")}</small></div><div class="timing" role="cell"><strong>${esc(time)}</strong><small class="job-date">${esc(b.visit_date)}</small>${!timeKnown(b) ? '<span class="chip amber">Time needed</span>' : ""}</div><div class="crew" role="cell"><div class="crew-line">${icon("person", "crew-person")}<span class="crew-label">Crew:</span><span class="${lead ? "" : "unassigned"}">${esc(lead?.name || (b.crew_lead_id ? "Unknown crew" : "Unassigned"))}</span>${lead ? `<a class="call" href="tel:${esc(phone(lead.phone))}" aria-label="Call ${esc(lead.name)}">${icon("phone")}</a>` : ""}</div>${late ? `<span class="late-tag">${icon("alert")}${late} min late</span>` : ""}</div><div class="job-status" role="cell">${chip(b)}</div><div class="amount" role="cell"><strong>${b.kind === "quote" ? "Quote" : money(b.total)}</strong><span class="chip payment-chip ${b.is_paid === true ? "green" : b.is_paid === false ? "red" : "gray"}">${b.is_paid === true ? "Paid" : b.is_paid === false ? "Unpaid" : "Unknown"}</span></div><div class="job-menu" role="cell"><details><summary aria-label="Booking options for ${esc(b.customer_name)}">${icon("more")}</summary><div>${link(detailPath(b), "Open booking")}${b.visit_date < localParts().date ? `<button type="button" class="cancel-menu" data-delete-booking="${esc(b.id)}">Remove</button>` : ""}${b.status !== "cancelled" ? `<button type="button" class="cancel-menu" data-cancel-booking="${esc(b.id)}">Cancel</button>` : b.visit_date >= localParts().date && document.querySelector('[data-tab="cancelled"][aria-pressed="true"]') ? `<button type="button" class="cancel-menu" data-delete-booking="${esc(b.id)}">Delete permanently</button>` : ""}</div></details></div></article>`;
+  return `<article class="job" role="row" data-booking-id="${esc(b.id)}"><div class="job-number" role="cell"><span>${index}</span></div><div class="service" role="cell"><span class="service-glyph">${icon(glyph)}</span><div>${link(detailPath(b), esc(service(b)), "job-title")}<div class="chips">${fee === 35 ? '<span class="chip travel-chip">+$35 travel</span>' : fee === null && b.address?.trim() ? '<span class="chip gray">Check city</span>' : ""}${b.kind === "quote" ? '<span class="chip gray">Quote request</span>' : ""}</div></div></div><div class="job-customer" role="cell"><span>${esc(b.customer_name)}</span><small>${esc(b.address?.trim() ? b.city || city(b.address) || "Unknown area" : "No address")}</small></div><div class="timing" role="cell"><strong>${esc(time)}</strong><small class="job-date">${esc(b.visit_date)}</small>${!timeKnown(b) ? '<span class="chip amber">Time needed</span>' : ""}</div><div class="crew" role="cell"><div class="crew-line">${icon("person", "crew-person")}<span class="crew-label">Crew:</span><span class="${lead ? "" : "unassigned"}">${esc(lead?.name || (b.crew_lead_id ? "Unknown crew" : "Unassigned"))}</span>${lead ? `<a class="call" href="tel:${esc(phone(lead.phone))}" aria-label="Call ${esc(lead.name)}">${icon("phone")}</a>` : ""}</div>${late ? `<span class="late-tag">${icon("alert")}${late} min late</span>` : ""}</div><div class="job-status" role="cell">${chip(b)}</div><div class="amount" role="cell"><strong>${b.kind === "quote" ? "Quote" : money(b.total)}</strong><span class="chip payment-chip ${b.is_paid === true ? "green" : b.is_paid === false ? "red" : "gray"}">${b.is_paid === true ? "Paid" : b.is_paid === false ? "Unpaid" : "Unknown"}</span></div><div class="job-menu" role="cell">${bookingActions(b)}<details><summary aria-label="More booking options for ${esc(b.customer_name)}">${icon("more")}</summary><div>${link(detailPath(b), "Open booking")}${bookingMore(b)}</div></details></div></article>`;
 }
 function renderJob(b: Booking, index: number) {
   try {
@@ -247,6 +271,7 @@ function bookingList() {
     ["quotes", "Quote requests"],
     ["past", "Past"],
     ["cancelled", "Cancelled"],
+    ["archive", "Archive"],
   ]
     .map(
       ([id, label]) =>
@@ -261,7 +286,7 @@ function bookingList() {
     .map((s) => `<option>${esc(s)}</option>`)
     .join(
       "",
-    )}</select></label><label>Payment<select id="payment"><option value="">All payments</option><option value="unpaid">Unpaid (all dates)</option><option value="paid">Paid</option><option value="unknown">Unknown</option></select></label></div><div class="booking-sort" role="group" aria-label="Sort bookings"><button data-sort="newest">Newest first</button><button data-sort="oldest">Oldest first</button></div><div id="bulk-actions"></div><p id="result-count" class="muted" role="status"></p><div id="results"></div>`;
+    )}</select></label><label>Payment<select id="payment"><option value="">All payments</option><option value="unpaid">Unpaid (all dates)</option><option value="paid">Paid</option><option value="unknown">Unknown</option></select></label></div><label class="archive-search" id="archive-search-label" hidden>Search archive<input id="archive-search" type="search" placeholder="Customer, service, date or address"/></label><button type="button" id="export-archive" hidden>Export CSV</button><div class="booking-sort" role="group" aria-label="Sort bookings"><button data-sort="newest">Newest first</button><button data-sort="oldest">Oldest first</button></div><div id="bulk-actions"></div><p id="result-count" class="muted" role="status"></p><div id="results"></div>`;
   const p = new URLSearchParams(location.search);
   let shortcutPayment = p.has("unpaid");
   if (shortcutPayment) {
@@ -291,8 +316,10 @@ function bookingList() {
       today = localParts().date;
     const rows = data.bookings.filter((b) => {
       const category = bookingMatchesTab(b, activeTab, today);
+      const search = activeTab === "archive" ? ($("archive-search") as HTMLInputElement).value.trim().toLowerCase() : "";
+      const matchesSearch = !search || [b.customer_name,b.customer_phone,b.customer_email,service(b),b.visit_date,formatAddress(b),b.status].join(" ").toLowerCase().includes(search);
       return (
-        category &&
+        category && matchesSearch &&
         (!from || b.visit_date >= from) &&
         (!to || b.visit_date <= to) &&
         (!s || service(b) === s) &&
@@ -307,32 +334,41 @@ function bookingList() {
       );
     });
     const sorted = sortBookings(rows, activeTab, sortOrder());
+    $("archive-search-label").hidden = activeTab !== "archive";
+    $("export-archive").hidden = activeTab !== "archive";
+    ($("export-archive") as HTMLButtonElement).disabled = !rows.length;
+    $("export-archive").onclick = () => {
+      const url = URL.createObjectURL(new Blob([archiveCsv(sorted)], {type:"text/csv;charset=utf-8"}));
+      const anchor = document.createElement("a"); anchor.href = url; anchor.download = `livo-archive-${localParts().date}.csv`;
+      anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+    };
     content
       .querySelectorAll<HTMLButtonElement>("[data-sort]")
       .forEach((b) =>
         b.setAttribute("aria-pressed", String(b.dataset.sort === sortOrder())),
       );
     $("result-count").textContent =
-      `${rows.length} results · ${data.bookings.length} loaded${activeTab === "all" ? " · All dates and categories" : ""}`;
-    const filteredEmpty = !rows.length && !!(from || to || s || pay);
+      `${rows.length} results · ${data.bookings.filter(b => activeTab === "archive" ? !!b.archived_at : !b.archived_at).length} loaded${activeTab === "all" ? " · All dates and categories" : ""}`;
+    const filteredEmpty = !rows.length && !!(from || to || s || pay || (activeTab === "archive" && ($("archive-search") as HTMLInputElement).value));
     $("results").innerHTML = filteredEmpty
       ? '<div class="empty filter-empty"><p>No jobs match these filters</p><button type="button" id="clear-filters">Clear filters</button></div>'
       : jobs(sorted);
     for (const id of selected)
       if (!rows.some((b) => b.id === id)) selected.delete(id);
     $("bulk-actions").innerHTML =
-      activeTab === "past" && rows.length
-        ? `<div class="bulk-bookings"><label><input type="checkbox" id="select-all-past"/>Select all shown</label><span id="selected-count"></span><button type="button" class="danger" id="remove-selected">Remove selected</button></div>`
+      ["past", "cancelled", "archive"].includes(activeTab) && rows.length
+        ? `<div class="bulk-bookings"><label><input type="checkbox" id="select-all-past"/>Select all shown</label><span id="selected-count"></span><button type="button" class="primary" id="archive-selected">${activeTab === "archive" ? "Restore selected" : "Archive selected"}</button><details class="booking-more"><summary>More</summary><button type="button" class="danger" id="remove-selected">Delete permanently</button></details></div>`
         : "";
     const updateSelection = () => {
       if (!$("remove-selected")) return;
       ($("remove-selected") as HTMLButtonElement).disabled = !selected.size;
+      ($("archive-selected") as HTMLButtonElement).disabled = !selected.size;
       $("selected-count").textContent = `${selected.size} selected`;
       const all = $("select-all-past") as HTMLInputElement;
       all.checked = selected.size === rows.length;
       all.indeterminate = selected.size > 0 && selected.size < rows.length;
     };
-    if (activeTab === "past") {
+    if (["past", "cancelled", "archive"].includes(activeTab)) {
       content
         .querySelectorAll<HTMLElement>("#results [data-booking-id]")
         .forEach((row) => {
@@ -360,12 +396,26 @@ function bookingList() {
         );
         filter();
       });
+      $("archive-selected")?.addEventListener("click", async () => {
+        const button = $("archive-selected") as HTMLButtonElement;
+        const ids = [...selected], archiving = activeTab !== "archive";
+        if (!ids.length) return;
+        button.disabled = true;
+        try {
+          await archiveBookings(ids, archiving);
+          feedback.className = ""; feedback.textContent = `${ids.length} booking${ids.length === 1 ? "" : "s"} ${archiving ? "archived. History kept." : "restored."}`;
+        } catch (error) { feedback.className = "error"; feedback.textContent = (error as Error).message; }
+        finally {
+          try { data = await load(); selected.clear(); filter(); }
+          catch (error) { feedback.className = "error"; feedback.textContent += ` Could not refresh: ${(error as Error).message}`; button.disabled = false; }
+        }
+      });
       $("remove-selected")?.addEventListener("click", async () => {
         const ids = [...selected];
         if (!ids.length || !(await confirmRemoval(ids.length))) return;
         ($("remove-selected") as HTMLButtonElement).disabled = true;
         try {
-          await removeBookings(ids);
+          await removeBookings(ids, activeTab === "past");
           feedback.className = "";
           feedback.textContent = `${ids.length} booking${ids.length === 1 ? "" : "s"} permanently removed.`;
         } catch (error) {
@@ -387,7 +437,7 @@ function bookingList() {
       updateSelection();
     }
     $("clear-filters")?.addEventListener("click", () => {
-      for (const id of ["from", "to", "service", "payment"])
+      for (const id of ["from", "to", "service", "payment", "archive-search"])
         ($(id) as HTMLInputElement | HTMLSelectElement).value = "";
       shortcutPayment = false;
       const url = new URL(location.href);
@@ -438,6 +488,7 @@ function bookingList() {
         filter();
       }),
   );
+  $("archive-search").addEventListener("input", filter);
   filter();
 }
 function priceDetails(b: Booking) {
@@ -497,7 +548,7 @@ function bookingDetail() {
     )
     .join(
       "",
-    )}</select></label><label class="field">Service for scheduling<select name="admin_service_id" required><option value="">Choose a service</option>${ROSTER_SERVICES.map((s) => `<option value="${esc(s.id)}" ${s.id === serviceOf(b, ROSTER_SERVICES) ? "selected" : ""}>${esc(s.name)}</option>`).join("")}</select></label><label class="field">Visit date<input name="visit_date" type="date" min="${localParts().date}" value="${esc(b.visit_date)}" required/></label><label class="field">Time / arrival window<input name="visit_time" value="${esc(b.visit_time === "Evening" ? "Evening (old)" : b.visit_time)}" maxlength="80" required/></label><label class="field">Agreed start (Vancouver time)<input name="start_local" type="datetime-local" value="${b.scheduled_start_at ? localInput(b.scheduled_start_at) : ""}"/></label><small>Optional. Otherwise lateness starts at the end of the existing arrival window.</small><label class="field">Payment<select name="payment" ${b.kind === "quote" ? "disabled" : ""}><option value="unknown" ${b.is_paid == null ? "selected" : ""}>Unknown</option><option value="paid" ${b.is_paid === true ? "selected" : ""}>Paid</option><option value="unpaid" ${b.is_paid === false ? "selected" : ""}>Unpaid</option></select></label><label class="field">Internal notes<textarea name="admin_notes" maxlength="10000">${esc(b.admin_notes)}</textarea></label><div class="actions"><button class="primary" type="submit">Save changes</button></div><p class="muted">Only cancellation can send customer notices, after confirmation.</p><div class="cancel-row">${b.visit_date < localParts().date ? `<button type="button" class="danger" data-delete-booking="${esc(b.id)}">Remove</button>` : ""}${b.status === "cancelled" && b.visit_date >= localParts().date ? `<button type="button" class="danger" data-delete-booking="${esc(b.id)}">Delete permanently</button>` : b.status !== "cancelled" ? '<button type="button" class="danger" id="cancel">Cancel booking</button>' : ""}</div></form></section></div>`;
+    )}</select></label><label class="field">Service for scheduling<select name="admin_service_id" required><option value="">Choose a service</option>${ROSTER_SERVICES.map((s) => `<option value="${esc(s.id)}" ${s.id === serviceOf(b, ROSTER_SERVICES) ? "selected" : ""}>${esc(s.name)}</option>`).join("")}</select></label><label class="field">Visit date<input name="visit_date" type="date" min="${localParts().date}" value="${esc(b.visit_date)}" required/></label><label class="field">Time / arrival window<input name="visit_time" value="${esc(b.visit_time === "Evening" ? "Evening (old)" : b.visit_time)}" maxlength="80" required/></label><label class="field">Agreed start (Vancouver time)<input name="start_local" type="datetime-local" value="${b.scheduled_start_at ? localInput(b.scheduled_start_at) : ""}"/></label><small>Optional. Otherwise lateness starts at the end of the existing arrival window.</small><label class="field">Payment<select name="payment" ${b.kind === "quote" ? "disabled" : ""}><option value="unknown" ${b.is_paid == null ? "selected" : ""}>Unknown</option><option value="paid" ${b.is_paid === true ? "selected" : ""}>Paid</option><option value="unpaid" ${b.is_paid === false ? "selected" : ""}>Unpaid</option></select></label><label class="field">Internal notes<textarea name="admin_notes" maxlength="10000">${esc(b.admin_notes)}</textarea></label><div class="actions"><button class="primary" type="submit">Save changes</button></div><p class="muted">Only cancellation can send customer notices, after confirmation.</p><div class="cancel-row">${bookingActions(b)}<details class="booking-more"><summary>More</summary><div>${removable(b, localParts().date) ? `<button type="button" class="danger" data-delete-booking="${esc(b.id)}">Delete permanently</button>` : ""}${!b.archived_at && b.status !== "cancelled" ? '<button type="button" class="danger" id="cancel">Cancel booking</button>' : ""}</div></details></div></form></section></div>`;
   attachCrewText(b, data);
   attachTeamAssignment(b);
   const form = $("booking-form") as HTMLFormElement;

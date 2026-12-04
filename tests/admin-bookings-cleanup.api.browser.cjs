@@ -28,7 +28,7 @@ const base=process.env.ADMIN_BASE||'http://127.0.0.1:4342';
  return r.fulfill({status:200,contentType:'application/json',body:JSON.stringify(body)});
  });
  const page=await context.newPage();await page.goto(base+'/admin/bookings/?tab=past');await page.waitForSelector('#select-all-past');
- await page.locator('#select-all-past').check();await page.locator('#remove-selected').click();await page.locator('dialog input').fill('DELETE');await page.locator('dialog [value="confirm"]').click();
+ await page.locator('#select-all-past').check();await page.locator('#bulk-actions summary').click();await page.locator('#remove-selected').click();await page.locator('dialog input').fill('DELETE');await page.locator('dialog [value="confirm"]').click();
  await page.waitForFunction(()=>document.querySelector('#result-count')?.textContent.startsWith('0 results'));
  assert.deepEqual(deleted,[100,2]);assert.deepEqual(unexpected,[]);
  console.log('PASS real REST path: 102 fixture rows removed in ID-filtered 100+2 batches with past-date filter; zero customer-notification calls');

@@ -168,6 +168,7 @@ const token =
     assert.equal(notices, 1);
     mode = "partial";
     await open("/admin/bookings/detail?id=" + id(3));
+    if (!await page.locator('.cancel-row details').evaluate(el => el.open)) await page.locator('.cancel-row summary').click();
     await page
       .getByRole("button", { name: "Cancel booking", exact: true })
       .click();
@@ -176,6 +177,7 @@ const token =
     assert.equal(notices, 2);
     mode = "unavailable";
     await open("/admin/bookings/detail?id=" + id(4));
+    if (!await page.locator('.cancel-row details').evaluate(el => el.open)) await page.locator('.cancel-row summary').click();
     await page
       .getByRole("button", { name: "Cancel booking", exact: true })
       .click();
@@ -187,6 +189,7 @@ const token =
     assert.equal(notices, 3);
     mode = "skip";
     await open("/admin/bookings/detail?id=" + id(5));
+    if (!await page.locator('.cancel-row details').evaluate(el => el.open)) await page.locator('.cancel-row summary').click();
     await page
       .getByRole("button", { name: "Cancel booking", exact: true })
       .click();
@@ -206,6 +209,7 @@ const token =
     await result(
       "Cancelled · text sent · email sent · notification log failed",
     );
+    await page.locator(".cancel-row summary").click();
     await page.locator("[data-delete-booking]").click();
     assert.equal(
       await page.getByRole("dialog").getByRole("checkbox").count(),

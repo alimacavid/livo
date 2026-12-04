@@ -228,3 +228,26 @@ export async function createBooking(
     throw new Error(error?.message || "No booking was created.");
   return data.id;
 }
+
+// Archive/restore never cancels a booking or invokes email/SMS functions.
+export async function archiveBookings(ids: string[], archived: boolean) {
+  if (!ids.length || ids.some(id => !id?.trim())) throw new Error("Select a booking.");
+  const unique = [...new Set(ids)], today = localParts().date;
+  const timestamp = archived ? new Date().toISOString() : null;
+  if (demo) {
+    const selected = unique.map(id => memory!.bookings.find(b => b.id === id));
+    if (selected.some(b => !b || (archived ? !!b.archived_at || !removable(b, today) : !b.archived_at)))
+      throw new Error("Only past or cancelled bookings can be archived. Refresh and try again.");
+    selected.forEach(b => b!.archived_at = timestamp); saveDemo(); return;
+  }
+  if (!(await guard())) throw new Error("Admin session required.");
+  let changed = 0;
+  for (let start = 0; start < unique.length; start += 100) {
+    let query = db.from("bookings").update({archived_at: timestamp}).in("id", unique.slice(start, start + 100));
+    query = archived ? query.is("archived_at", null).or(`status.eq.cancelled,visit_date.lt.${today}`)
+      : query.not("archived_at", "is", null);
+    const {data, error} = await query.select("id"); changed += data?.length || 0;
+    if (error || data?.length !== Math.min(100, unique.length - start))
+      throw new Error(`${changed} ${archived ? "archived" : "restored"}. Some bookings could not be updated. Refresh before retrying. ${error?.message || "The booking changed or the archive migration needs applying."}`);
+  }
+}
