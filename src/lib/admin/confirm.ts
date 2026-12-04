@@ -3,7 +3,7 @@ import { bookingServiceName, type Booking } from "./model";
 export function confirmBooking(
   booking: Booking,
   deleting = false,
-): Promise<boolean> {
+): Promise<{ notifyCustomer: boolean } | null> {
   return new Promise((resolve) => {
     const previous = document.activeElement as HTMLElement | null;
     const dialog = document.createElement("dialog");
@@ -13,7 +13,7 @@ export function confirmBooking(
       "aria-describedby",
       "confirm-booking confirm-description",
     );
-    dialog.innerHTML = `<form method="dialog"><h2 id="confirm-title">${deleting ? "Delete permanently?" : "Cancel this booking?"}</h2><p id="confirm-booking"></p><p id="confirm-description">${deleting ? "This permanently deletes the cancelled booking. This cannot be undone." : "This will cancel this booking. No SMS or email will be sent."}</p>${deleting ? '<label class="field">Type DELETE to confirm<input name="confirmation" autocomplete="off" spellcheck="false"/></label>' : ""}<div class="actions"><button type="submit" value="back" autofocus>Keep booking</button><button type="submit" class="danger" value="confirm" ${deleting ? "disabled" : ""}>${deleting ? "Delete permanently" : "Yes, cancel"}</button></div></form>`;
+    dialog.innerHTML = `<form method="dialog"><h2 id="confirm-title">${deleting ? "Delete permanently?" : "Cancel this booking?"}</h2><p id="confirm-booking"></p><p id="confirm-description">${deleting ? "This permanently deletes the cancelled booking. This cannot be undone." : "This will cancel this booking."}</p>${deleting ? '<label class="field">Type DELETE to confirm<input name="confirmation" autocomplete="off" spellcheck="false"/></label>' : '<label class="login-remember"><input type="checkbox" name="notify_customer" checked/>Text + email the customer</label>'}<div class="actions"><button type="submit" value="back" autofocus>Keep booking</button><button type="submit" class="danger" value="confirm" ${deleting ? "disabled" : ""}>${deleting ? "Delete permanently" : "Yes, cancel"}</button></div></form>`;
     dialog.querySelector("#confirm-booking")!.textContent =
       `${booking.customer_name} · ${bookingServiceName(booking)} · ${booking.visit_date}`;
     document.body.append(dialog);
@@ -34,9 +34,13 @@ export function confirmBooking(
       "close",
       () => {
         const confirmed = dialog.returnValue === "confirm";
+        const notifyCustomer =
+          !deleting &&
+          !!dialog.querySelector<HTMLInputElement>('[name="notify_customer"]')
+            ?.checked;
         dialog.remove();
         if (previous?.isConnected) previous.focus();
-        resolve(confirmed);
+        resolve(confirmed ? { notifyCustomer } : null);
       },
       { once: true },
     );

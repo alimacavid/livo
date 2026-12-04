@@ -80,7 +80,9 @@ const token =
         method = r.request().method();
       let body = [],
         status = 200;
-      if (u.pathname === "/auth/v1/user") body = user;
+      if (u.pathname === "/functions/v1/admin-cancel-notify")
+        body = { sms: { status: "sent" }, email: { status: "sent" } };
+      else if (u.pathname === "/auth/v1/user") body = user;
       else if (u.pathname === "/rest/v1/bookings") {
         if (method === "GET") body = rows;
         else if (method === "PATCH") {
@@ -180,7 +182,9 @@ const token =
       .getByRole("dialog")
       .getByRole("button", { name: "Yes, cancel", exact: true })
       .click();
-    await page.getByText("Booking cancelled.", { exact: true }).waitFor();
+    await page
+      .getByText("Cancelled · text sent · email sent", { exact: true })
+      .waitFor();
     assert.equal(patches, 1);
     await open("/admin/bookings/detail?id=" + id(4));
     await page
@@ -188,6 +192,8 @@ const token =
       .waitFor();
     assert.equal(await page.locator(".price-difference").count(), 0);
     assert((await page.locator("#content").innerText()).includes("-$69"));
+    await page.locator("#booking-form [name=admin_service_id]").selectOption("house-cleaning/regular-cleaning");
+    await page.locator("#booking-form [name=visit_date]").fill(new Date(Date.now()+86400000).toISOString().slice(0,10));
     await page.getByLabel("Status", { exact: true }).selectOption("cancelled");
     await page.getByRole("button", { name: "Save changes" }).click();
     await page.getByRole("dialog").waitFor();

@@ -4,6 +4,7 @@ import {serviceOf} from "./roster-model";
 import { adminReturnPath, adminLoginPath } from "./auth-routing";
 import { attachCrewText } from "./phase2";
 import { renderSchedule, renderPeople, renderTeamUp, attachTeamAssignment } from './roster-ui';
+import { notifyCancellation } from "./cancel-notify";
 import { confirmBooking } from "./confirm";
 import { keepSignedIn } from "./session-storage";
 import { renderNewBooking } from "./new-booking-form";
@@ -83,7 +84,8 @@ content.addEventListener("click", async (event) => {
     (deleting ? booking.status !== "cancelled" : booking.status === "cancelled")
   )
     return;
-  if (!(await confirmBooking(booking, deleting))) return;
+  const confirmation = await confirmBooking(booking, deleting);
+  if (!confirmation) return;
   button.disabled = true;
   feedback.className = "";
   feedback.textContent = deleting ? "Deleting booking…" : "Cancelling booking…";
@@ -95,6 +97,9 @@ content.addEventListener("click", async (event) => {
   try {
     if (deleting) await deleteBooking(booking.id);
     else await updateBooking(booking.id, { status: "cancelled" });
+    const notice = deleting
+      ? ""
+      : await notifyCancellation(booking.id, confirmation.notifyCustomer);
     if (deleting && page === "booking-detail") {
       location.assign(adminHref("/admin/bookings?tab=cancelled"));
       return;
@@ -112,11 +117,7 @@ content.addEventListener("click", async (event) => {
       document
         .getElementById(filters[0].id)
         ?.dispatchEvent(new Event("change", { bubbles: true }));
-    feedback.textContent = deleting
-      ? "Booking permanently deleted."
-      : demo
-        ? "Cancelled in fixture mode only."
-        : "Booking cancelled.";
+    feedback.textContent = deleting ? "Booking permanently deleted." : notice;
   } catch (error) {
     button.disabled = false;
     feedback.className = "error";
@@ -374,7 +375,7 @@ function bookingDetail() {
     )
     .join(
       "",
-    )}</select></label><label class="field">Service for scheduling<select name="admin_service_id" required><option value="">Choose a service</option>${ROSTER_SERVICES.map(s=>`<option value="${esc(s.id)}" ${s.id===serviceOf(b,ROSTER_SERVICES)?"selected":""}>${esc(s.name)}</option>`).join("")}</select></label><label class="field">Visit date<input name="visit_date" type="date" min="${localParts().date}" value="${esc(b.visit_date)}" required/></label><label class="field">Time / arrival window<input name="visit_time" value="${esc(b.visit_time === "Evening" ? "Evening (old)" : b.visit_time)}" maxlength="80" required/></label><label class="field">Agreed start (Vancouver time)<input name="start_local" type="datetime-local" value="${b.scheduled_start_at ? localInput(b.scheduled_start_at) : ""}"/></label><small>Optional. Otherwise lateness starts at the end of the existing arrival window.</small><label class="field">Payment<select name="payment" ${b.kind === "quote" ? "disabled" : ""}><option value="unknown" ${b.is_paid == null ? "selected" : ""}>Unknown</option><option value="paid" ${b.is_paid === true ? "selected" : ""}>Paid</option><option value="unpaid" ${b.is_paid === false ? "selected" : ""}>Unpaid</option></select></label><label class="field">Internal notes<textarea name="admin_notes" maxlength="10000">${esc(b.admin_notes)}</textarea></label><div class="actions"><button class="primary" type="submit">Save changes</button></div><p class="muted">Changes do not send SMS or email.</p><div class="cancel-row">${b.status === "cancelled" ? `<button type="button" class="danger" data-delete-booking="${esc(b.id)}">Delete permanently</button>` : '<button type="button" class="danger" id="cancel">Cancel booking</button>'}</div></form></section></div>`;
+    )}</select></label><label class="field">Service for scheduling<select name="admin_service_id" required><option value="">Choose a service</option>${ROSTER_SERVICES.map(s=>`<option value="${esc(s.id)}" ${s.id===serviceOf(b,ROSTER_SERVICES)?"selected":""}>${esc(s.name)}</option>`).join("")}</select></label><label class="field">Visit date<input name="visit_date" type="date" min="${localParts().date}" value="${esc(b.visit_date)}" required/></label><label class="field">Time / arrival window<input name="visit_time" value="${esc(b.visit_time === "Evening" ? "Evening (old)" : b.visit_time)}" maxlength="80" required/></label><label class="field">Agreed start (Vancouver time)<input name="start_local" type="datetime-local" value="${b.scheduled_start_at ? localInput(b.scheduled_start_at) : ""}"/></label><small>Optional. Otherwise lateness starts at the end of the existing arrival window.</small><label class="field">Payment<select name="payment" ${b.kind === "quote" ? "disabled" : ""}><option value="unknown" ${b.is_paid == null ? "selected" : ""}>Unknown</option><option value="paid" ${b.is_paid === true ? "selected" : ""}>Paid</option><option value="unpaid" ${b.is_paid === false ? "selected" : ""}>Unpaid</option></select></label><label class="field">Internal notes<textarea name="admin_notes" maxlength="10000">${esc(b.admin_notes)}</textarea></label><div class="actions"><button class="primary" type="submit">Save changes</button></div><p class="muted">Only cancellation can send customer notices, after confirmation.</p><div class="cancel-row">${b.status === "cancelled" ? `<button type="button" class="danger" data-delete-booking="${esc(b.id)}">Delete permanently</button>` : '<button type="button" class="danger" id="cancel">Cancel booking</button>'}</div></form></section></div>`;
   attachCrewText(b, data);
   attachTeamAssignment(b);
   const form = $("booking-form") as HTMLFormElement;
@@ -387,12 +388,9 @@ function bookingDetail() {
     e.preventDefault();
     const f = new FormData(form),
       status = String(f.get("status"));
-    if (
-      status === "cancelled" &&
-      b.status !== "cancelled" &&
-      !(await confirmBooking(b))
-    )
-      return;
+    const cancelling = status === "cancelled" && b.status !== "cancelled";
+    const confirmation = cancelling ? await confirmBooking(b) : null;
+    if (cancelling && !confirmation) return;
     const paid = String(f.get("payment"));
     const start = String(f.get("start_local") || "");
     await mutation(form, async () => {
@@ -417,14 +415,18 @@ function bookingDetail() {
                 paid === "paid" ? b.paid_at || new Date().toISOString() : null,
             }),
       });
+      if (confirmation)
+        return notifyCancellation(b.id, confirmation.notifyCustomer);
     });
   };
   if ($("cancel"))
     $("cancel").onclick = async () => {
-      if (await confirmBooking(b))
-        await mutation(form, () =>
-          updateBooking(b.id, { status: "cancelled" }),
-        );
+      const confirmation = await confirmBooking(b);
+      if (confirmation)
+        await mutation(form, async () => {
+          await updateBooking(b.id, { status: "cancelled" });
+          return notifyCancellation(b.id, confirmation.notifyCustomer);
+        });
     };
 }
 function localInput(iso: string) {
@@ -446,17 +448,21 @@ function fromVancouver(value: string) {
     );
   return new Date(instant).toISOString();
 }
-async function mutation(form: HTMLFormElement, fn: () => Promise<void>) {
+async function mutation(
+  form: HTMLFormElement,
+  fn: () => Promise<void | string>,
+) {
   form
     .querySelectorAll<HTMLButtonElement>("button")
     .forEach((b) => (b.disabled = true));
   feedback.textContent = "Saving…";
   feedback.className = "";
   try {
-    await fn();
+    const result = await fn();
     data = await load();
     render();
-    feedback.textContent = demo ? "Saved in fixture mode only." : "Saved.";
+    feedback.textContent =
+      result || (demo ? "Saved in fixture mode only." : "Saved.");
   } catch (error) {
     feedback.textContent = (error as Error).message;
     feedback.className = "error";
