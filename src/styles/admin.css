@@ -2817,3 +2817,7 @@ button:disabled.day-lock-name,button:disabled.week-lock-cell,button:disabled.mon
  .job-menu > button {width:auto;margin:0}
  .job-menu summary {min-height:44px;min-width:44px}
 }
+
+.admin-title-line {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.preview-tag {font-size:12px;font-weight:500;line-height:1.4;color:#635f69;background:#eeedf1;border-radius:5px;padding:3px 7px}
+.preview-tag[hidden] {display:none}

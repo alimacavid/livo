@@ -778,6 +778,7 @@ async function login() {
   };
 }
 async function boot() {
+  $("preview-tag").hidden = !/^deploy-preview-\d+--[a-z0-9-]+\.netlify\.app$/i.test(location.hostname);
   $("date-label").textContent = new Intl.DateTimeFormat("en-CA", {
     timeZone: "America/Vancouver",
     weekday: "long",
@@ -822,13 +823,6 @@ async function boot() {
     document
       .querySelectorAll<HTMLAnchorElement>("a[data-nav],a.brand")
       .forEach((a) => (a.href = adminHref(a.getAttribute("href")!)));
-  } else if (
-    !["livoland.com", "www.livoland.com"].includes(location.hostname)
-  ) {
-    $("environment").textContent =
-      "LIVE DATABASE · This preview reads and writes live Supabase data when you save.";
-    $("environment").className = "banner";
-    $("environment").hidden = false;
   }
   $("logout").hidden = false;
   $("logout").onclick = async () => {
