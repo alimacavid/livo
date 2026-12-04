@@ -1,3 +1,8 @@
+import {phoneControl} from "./phone-control";
+import {applications,applicationAction,applicantSkills,exportTeam,type Application} from "./careers-admin";
+import {attachPhotoCrop} from "./photo-crop";
+import {TEAM_SOURCES,WORK_DAYS,WORK_SESSIONS,WORK_SHIFT_HINT,workerAvailability,workerShiftLabel} from "../../../supabase/functions/_shared/team-schema";
+import {setPhotoRoster,teamPhotos} from "./team-photos";
 import {attachSmartSearch} from "./smart-search";
 import {searchItems} from "./search-model";
 import {cacheSearchPeople} from "./search-data";
@@ -187,11 +192,14 @@ function bindDate(refresh: () => Promise<void>) {
 }
 export async function renderPeople() {
   try {
-    const state = await loadRoster(),
-      counts = {
+    const state = await loadRoster();
+    let apps:Application[]=[];let applicationsError="";try{apps=await applications();}catch(error){applicationsError=(error as Error).message;}
+    state.people=state.people.filter(p=>p.status!=="applicant"||apps.some(a=>a.person_id===p.id&&!a.approved_at&&a.ready_at));
+    const counts = {
         all: state.people.length,
         active: state.people.filter((p) => p.active).length,
-        off: state.people.filter((p) => !p.active).length,
+        off: state.people.filter((p) => !p.active&&p.status!=="applicant").length,
+        applicants:state.people.filter(p=>p.status==="applicant").length,
       };
     skillCatalog = state.skills || [];
     const peopleItems=cacheSearchPeople(state.people,skillCatalog);
@@ -199,41 +207,37 @@ export async function renderPeople() {
     if(requestedPerson && !peopleQuery)peopleQuery=state.people.find(p=>p.id===requestedPerson)?.name||"";
     const shown = state.people.filter((p) =>
       peopleFilter === "all" ||
-      (peopleFilter === "active" ? p.active : !p.active)
+      (peopleFilter === "applicants"?p.status==="applicant":peopleFilter === "active" ? p.active : !p.active&&p.status!=="applicant")
     );
     root().innerHTML =
-      `<div class="roster-toolbar"><p>Your crew, their skills, and who is working</p><div class="segmented" aria-label="People filter">${
+      `${applicationsError?`<p class="muted" role="status">${esc(applicationsError)}</p>`:""}<div class="roster-toolbar"><p>Your crew, their skills, and who is working</p><div class="segmented" aria-label="People filter">${
         Object.entries(counts).map(([key, count]) =>
           `<button data-people-filter="${key}" aria-pressed="${
             key === peopleFilter
           }">${
-            key === "all" ? "All" : key === "active" ? "Active" : "Off"
+            key === "all" ? "All" : key === "active" ? "Active" : key === "applicants"?"Applicants":"Off"
           } ${count}</button>`
         ).join("")
-      }</div><button id="skill-settings">Skill settings</button><button class="new-booking" id="add-person">+ Add person</button></div><label class="field people-search-field">Search people<input id="people-search" type="search" placeholder="Name, phone or skill" value="${esc(peopleQuery)}"/></label><p id="people-search-count" class="muted" role="status"></p><div class="people-grid">${
+      }</div><button id="export-team">Export team</button><button id="skill-settings">Skill settings</button><button class="new-booking" id="add-person">+ Add person</button></div><label class="field people-search-field">Search people<input id="people-search" type="search" placeholder="Name, phone or skill" value="${esc(peopleQuery)}"/></label><p id="people-search-count" class="muted" role="status"></p><div class="people-grid">${
         shown.map((p) =>
           `<article class="person-card ${
-            p.active ? "" : "person-off"
-          }" data-person-card="${esc(p.id)}"><div class="person-card-head">${
+            p.active || p.status==="applicant" ? "" : "person-off"
+          }" data-person-card="${esc(p.id)}"><button type="button" class="person-card-hit" data-open-person="${esc(p.id)}" aria-label="${p.status==="applicant"?"Review applicant":"Edit person"} ${esc(p.name)}"></button><div class="person-card-head">${
             avatar(p)
-          }<div><h2>${esc(p.name)}</h2><p>${p.role} · <a href="tel:${
-            esc(p.phone)
-          }">${
-            esc(p.phone)
-          }</a></p></div><button class="person-switch" role="switch" aria-checked="${p.active}" aria-label="Active status for ${
+          }<div><h2>${esc(p.name)}</h2>${p.status==="applicant"?'<span class="person-applicant-badge">Applicant</span>':''}<p>${p.status==="applicant"?'':esc(p.role)+' · '}${phoneControl(p.phone,p.name)}</p><small class="person-source">Source: ${esc(TEAM_SOURCES[p.source||"livo_staff"])}${p.status==="staff"&&p.source==="careers_page"&&!p.skills.length?" · LIVO training needed":""}</small></div><button class="person-switch" ${p.status==="applicant"?"hidden":""} role="switch" aria-checked="${p.active}" aria-label="Active status for ${
             esc(p.name)
           }" data-toggle-person="${
             esc(p.id)
           }"><span class="switch-track" aria-hidden="true"></span>${
             p.active ? "Active" : "Off"
           }</button></div><h3 class="eyebrow">Skills</h3><div class="skill-list">${
-            p.skills.map(id => `<span class="trained-skill">${skill(id)}<small>${p.training_dates?.[id] ? 'Trained on '+esc(p.training_dates[id]) : 'Training date needed'}</small></span>`).join("") ||
-            '<span class="muted">No verified skills yet</span>'
+            (p.status==="applicant"?[]:p.skills).map(id => `<span class="trained-skill">${skill(id)}<small>${p.training_dates?.[id] ? 'Trained on '+esc(p.training_dates[id]) : 'Training date needed'}</small></span>`).join("") ||
+            (p.status==="applicant"?`<span class="muted">Claimed: ${esc(applicantSkills(apps.find(a=>a.person_id===p.id))||"No skills selected")}<br/>LIVO training required</span>`:'<span class="muted">No verified skills yet</span>')
           }</div><footer><span>${
             daysWorked(state, p.id, localParts().date)
-          } days worked</span><button class="text-action" data-edit-person="${
+          } day${daysWorked(state,p.id,localParts().date)===1?"":"s"} worked</span><button class="text-action" data-edit-person="${
             esc(p.id)
-          }">Edit<span class="sr-only"> ${
+          }">${p.status==="applicant"?"Review":"Edit"}<span class="sr-only"> ${
             esc(p.name)
           }</span></button></footer></article>`
         ).join("") || '<p class="empty">No people in this filter.</p>'
@@ -247,6 +251,7 @@ export async function renderPeople() {
     };
     attachSmartSearch(peopleSearch,{label:"People",items:()=>peopleItems.filter(item=>shown.some(p=>p.id===item.id)),onQuery:applySearch,onSelect:item=>{peopleSearch.value=item.label;applySearch(item.label);root().querySelector<HTMLElement>(`[data-person-card="${CSS.escape(item.id)}"]`)?.scrollIntoView({block:"nearest"});},onSeeAll:()=>document.querySelector(".people-grid")?.scrollIntoView({block:"start"})});
     applySearch(peopleQuery);
+    const requestedApplication=new URLSearchParams(location.search).get("application"),requestedApp=apps.find(a=>a.id===requestedApplication&&!a.approved_at);if(requestedApp&&!document.querySelector("dialog")){const person=state.people.find(p=>p.id===requestedApp.person_id);if(person)reviewApplicant(person,requestedApp);}
     root().querySelectorAll<HTMLButtonElement>("[data-people-filter]").forEach(
       (b) =>
         b.onclick = () => {
@@ -256,10 +261,11 @@ export async function renderPeople() {
     );
     document.getElementById("skill-settings")!.onclick = () => skillSettings(state);
     document.getElementById("add-person")!.onclick = () => editPerson();
-    root().querySelectorAll<HTMLButtonElement>("[data-edit-person]").forEach(
+    document.getElementById("export-team")!.onclick=()=>{const el=panel("Export team",`<p>Downloads people.json, people.csv and private team photos in a ZIP. IDs and training dates are preserved for VORX.</p><label class="check"><input type="checkbox" id="export-applicants"/> Include applicants (unverified skills)</label><button class="primary" id="download-team">Download ZIP</button>`);el.querySelector<HTMLButtonElement>("#download-team")!.onclick=e=>void run(e.currentTarget as HTMLElement,()=>exportTeam(state,el.querySelector<HTMLInputElement>("#export-applicants")!.checked),"Export downloaded. Keep this file private.");};
+    root().querySelectorAll<HTMLButtonElement>("[data-edit-person],[data-open-person]").forEach(
       (b) =>
         b.onclick = () =>
-          editPerson(state.people.find((p) => p.id === b.dataset.editPerson)),
+          {const person=state.people.find(p=>p.id===(b.dataset.editPerson||b.dataset.openPerson))!;if(person.status==="applicant")reviewApplicant(person,apps.find(a=>a.person_id===person.id)!);else editPerson(person);},
     );
     root().querySelectorAll<HTMLButtonElement>("[data-toggle-person]").forEach(
       (b) =>
@@ -275,6 +281,13 @@ export async function renderPeople() {
     fail(e);
   }
 }
+function reviewApplicant(person:Person,app:Application){
+ const requestId=crypto.randomUUID();
+ const el=panel('Application · '+person.name,`<p><strong>Applicant</strong> · Source: Careers page</p><p>${phoneControl(person.phone,person.name)} · ${esc(person.email)} · ${esc(person.city)}</p><h3>Claimed skills</h3><p>${esc(applicantSkills(app)||'None selected')} — not verified</p><h3>Available from</h3><p>${esc(person.available_from||"Not specified")}</p><h3>Availability</h3><p>${esc(person.availability?.days.join(', '))}<br/>${esc(workerAvailability(person.availability).sessions.map(workerShiftLabel).join(', '))}</p><p>Vehicle: ${person.has_vehicle?'Yes':'No'} · Driver’s licence: ${person.has_drivers_license?'Yes':'No'}</p><p class="application-note">${esc(app.note)}</p><div class="actions"><button type="button" data-app-files>View private resume / photo</button><button type="button" class="primary" data-app-approve>Approve → Crew</button><button type="button" data-app-reject>Reject and delete</button></div><div data-app-links></div><p class="muted">Approving keeps this person’s ID. They stay Off until LIVO training dates are recorded. Rejecting deletes the application and its private files.</p>`);
+ el.querySelector<HTMLButtonElement>('[data-app-files]')!.onclick=e=>void run(el,async()=>{const result=await applicationAction(app,'view',requestId),target=el.querySelector('[data-app-links]')!;target.replaceChildren();if(result.demo){target.textContent='Fixture only: no live private files are opened.';return;}for(const [key,url] of Object.entries(result.links)){if(typeof url!=='string')continue;const a=document.createElement('a');a.href=url;a.target='_blank';a.rel='noopener';a.textContent=key==='resume'?'Open resume':'Open photo';target.append(a,document.createElement('br'));} },'Private links expire in 5 minutes.');
+ el.querySelector<HTMLButtonElement>('[data-app-approve]')!.onclick=e=>void run(el,async()=>{await applicationAction(app,'approve',requestId);el.close();await renderPeople();},'Approved, awaiting training.');
+ el.querySelector<HTMLButtonElement>('[data-app-reject]')!.onclick=e=>{if(!confirm('Reject this application and permanently delete its private files?'))return;void run(el,async()=>{await applicationAction(app,'reject',requestId);el.close();await renderPeople();});};
+}
 function editPerson(existing?: Person) {
   const person: Person = existing
     ? { ...existing, skills: [...existing.skills] }
@@ -289,11 +302,11 @@ function editPerson(existing?: Person) {
     };
   const el = panel(
     existing ? "Edit person" : "Add person",
-    `<form id="person-form"><label class="field">Photo<input type="file" name="photo" accept="image/jpeg,image/png,image/webp"/></label><p class="muted">Private photo · JPG, PNG or WebP, up to 5 MB.</p><label class="field">Name<input name="name" value="${
+    `<form id="person-form"><div data-person-photo-editor></div><label class="field">Name<input name="name" value="${
       esc(person.name)
     }" required maxlength="120"/></label><label class="field">Phone<input name="phone" type="tel" value="${
       esc(person.phone)
-    }" required/></label><label class="field">Role<select name="role"><option ${
+    }" required/></label><label class="field">Email<input name="email" type="email" maxlength="200" value="${esc(person.email||'')}"/></label><label class="field">City<input name="city" maxlength="120" value="${esc(person.city||'')}"/></label><label class="field">Source<select name="source">${Object.entries(TEAM_SOURCES).map(([id,label])=>`<option value="${id}" ${(person.source||'livo_staff')===id?'selected':''}>${label}</option>`).join('')}</select></label><fieldset class="skill-checkboxes"><legend>Worker availability (optional)</legend>${WORK_DAYS.map(day=>`<label class="check"><input type="checkbox" name="availability_days" value="${day}" ${person.availability?.days.includes(day)?'checked':''}/>${day}</label>`).join('')}${WORK_SESSIONS.map(session=>`<label class="check"><input type="checkbox" name="availability_sessions" value="${session}" ${workerAvailability(person.availability).sessions.includes(session)?'checked':''}/>${esc(workerShiftLabel(session))}</label>`).join('')}<button type="button" data-any-worker-time>Any time</button><p class="muted">${esc(WORK_SHIFT_HINT)}</p></fieldset><label class="check"><input type="checkbox" name="has_vehicle" ${person.has_vehicle?'checked':''}/> Has vehicle</label><label class="check"><input type="checkbox" name="has_drivers_license" ${person.has_drivers_license?'checked':''}/> Has driver's licence</label><label class="field">Role<select name="role"><option ${
       person.role === "Crew" ? "selected" : ""
     }>Crew</option><option ${
       person.role === "Lead" ? "selected" : ""
@@ -310,6 +323,9 @@ function editPerson(existing?: Person) {
     }</fieldset><button class="primary">Save person</button></form>`,
   );
   const form = el.querySelector("form")!;
+  form.querySelector<HTMLButtonElement>('[data-any-worker-time]')!.onclick=()=>{const inputs=[...form.querySelectorAll<HTMLInputElement>('[name=availability_sessions]')],all=inputs.every(input=>input.checked);inputs.forEach(input=>input.checked=!all);};
+  const photoEditor=attachPhotoCrop(form.querySelector<HTMLElement>('[data-person-photo-editor]')!,person.photo_url);
+  el.addEventListener('close',()=>photoEditor.dispose(),{once:true});
   const validateDate = (input: HTMLInputElement) => {
     const message=input.disabled?'':input.validity.badInput?'Enter a complete, real Trained on date.':trainingDateError(input.value);
     input.setCustomValidity(message);
@@ -343,11 +359,12 @@ function editPerson(existing?: Person) {
         phone: normalized,
         role: f.get("role"),
         active: f.has("active"),
+        email:String(f.get('email')||''),city:String(f.get('city')||''),source:String(f.get('source')||'livo_staff'),availability:{days:f.getAll('availability_days').map(String),sessions:f.getAll('availability_sessions').map(String)},has_vehicle:f.has('has_vehicle'),has_drivers_license:f.has('has_drivers_license'),
         skills: f.getAll("skills").map(String),
         training_dates: Object.fromEntries(f.getAll("skills").map(id => [String(id),String(f.get("trained:"+id) || "")])),
       });
-      const photo = (form.elements.namedItem("photo") as HTMLInputElement).files
-        ?.[0];
+      const photo = photoEditor.file;
+      if(photoEditor.removed){person.photo_path=null;delete person.photo_url;}
       await savePerson(person, photo);
       el.close();
       await renderPeople();
@@ -446,7 +463,7 @@ function weekTable(state:Roster,jobs:Booking[]) {
  return `<div class="week-board panel"><table><caption>Week of ${esc(nice(dates[0]))}</caption><thead><tr><th scope="col">Day</th>${SESSIONS.map(s=>`<th scope="col">${s}<small>${SESSION_HOURS[s]}</small></th>`).join("")}</tr></thead><tbody>${dates.map(date=>`<tr><th scope="row">${controls?`<button type="button" class="day-lock-name" ${lockDatePast(date)?"disabled":""} data-lock-day="${date}">${esc(nice(date))}</button>` : esc(nice(date))}</th>${SESSIONS.map(session=>{
  const booked=jobs.filter(b=>b.kind==="booking" && b.status!=="cancelled" && b.visit_date===date && displaySessions(b).includes(session)),badges=lockBadges(state,date,session),locked=lockedSession(state,date,session);
  const body=`${locked&&!badges?'<strong class="locked-label">Locked</strong>':""}${booked.map(b=>`<span class="week-job service-${esc(service(serviceOf(b,ROSTER_SERVICES)||"")?.division||"other")}"><strong>${esc(b.customer_name)}</strong><span>${esc(service(serviceOf(b,ROSTER_SERVICES)||"")?.name||bookingServiceName(b))}</span></span>`).join("") || (!badges&&!locked?"<span>Open</span>":"")}`;
- return `<td class="${locked||badges?"session-locked":""}">${controls?`<button type="button" class="week-lock-cell" ${lockDatePast(date)?"disabled":""} data-lock-cell="${date}" data-lock-session="${session}" aria-label="${esc(nice(date)+" "+session+" · Lock settings")}">${body}<span class="lock-cell-hint">Lock settings</span></button>`: `<a href="${esc(adminHref("/admin/team-up?date="+date))}" aria-label="${esc(nice(date)+" "+session+" · Open Team-up")}">${body}</a>`}${badges}${booked.map(missingServiceTag).join("")}</td>`;
+ return `<td class="${locked||badges?"session-locked":""}">${controls?`<button type="button" class="week-lock-cell" ${lockDatePast(date)?"disabled":""} data-lock-cell="${date}" data-lock-session="${session}" aria-label="${esc(nice(date)+" "+session+" · Lock settings")}">${body}<span class="lock-cell-hint">Lock settings</span></button>`: `<a href="${esc(adminHref("/admin/team-up?date="+date))}" aria-label="${esc(nice(date)+" "+session+" · Open Team-up")}">${body}</a>`}${badges}${booked.map(b=>teamPhotos(b,state)).join("")}${booked.map(missingServiceTag).join("")}</td>`;
  }).join("")}</tr>`).join("")}</tbody></table>${jobs.filter(b=>dates.includes(b.visit_date) && b.kind==="booking" && b.status!=="cancelled" && !displaySessions(b).length).map(b=>`<div class="week-unscheduled"><strong>${esc(b.customer_name)}</strong> · ${esc(b.visit_date)} · ${esc(sessionLabel(b))}${missingServiceTag(b)}</div>`).join("")}</div>`;
 }
 function monthBoard(state:Roster,jobs:Booking[]) {
@@ -454,7 +471,7 @@ function monthBoard(state:Roster,jobs:Booking[]) {
  const dayJobs=jobs.filter(b=>b.kind==="booking"&&b.status!=="cancelled"&&b.visit_date===date);
  return `<article class="month-day ${date.slice(0,7)!==chosenDate.slice(0,7)?"outside-month":""}"><button type="button" class="day-lock-name" ${lockDatePast(date)?"disabled":""} data-lock-day="${date}" aria-label="Lock or unlock ${esc(nice(date))}">${esc(nice(date))}</button>${SESSIONS.map(session=>{
  const booked=dayJobs.filter(b=>displaySessions(b).includes(session)),badges=lockBadges(state,date,session),locked=lockedSession(state,date,session);
- return `<div class="${locked||badges?"session-locked":""}"><button type="button" ${lockDatePast(date)?"disabled":""} data-lock-cell="${date}" data-lock-session="${session}" class="month-session ${locked||badges?"month-locked":booked.length?"month-booked":"month-open"}"><span>${session}</span><small>${booked.length?booked.length+" booked"+(locked?" · Locked":""):locked?"Locked":"Open"}</small></button>${badges}</div>`;
+ return `<div class="${locked||badges?"session-locked":""}"><button type="button" ${lockDatePast(date)?"disabled":""} data-lock-cell="${date}" data-lock-session="${session}" class="month-session ${locked||badges?"month-locked":booked.length?"month-booked":"month-open"}"><span>${session}</span><small>${booked.length?booked.length+" booked"+(locked?" · Locked":""):locked?"Locked":"Open"}</small></button>${badges}${booked.map(b=>teamPhotos(b,state)).join("")}</div>`;
  }).join("")}${dayJobs.filter(b=>!displaySessions(b).length).length?`<small>Needs time: ${dayJobs.filter(b=>!displaySessions(b).length).length}</small>`:""}${dayJobs.filter(b=>serviceMissing(b,ROSTER_SERVICES)).map(b=>`<span class="service-missing-tag">${esc(b.customer_name)} · Service missing – edit booking</span>`).join("")}<button type="button" data-month-day="${date}" class="text-action">Open day</button></article>`;
  }).join("")}</div></section>`;
 }
@@ -557,7 +574,8 @@ export async function renderTeamUp() {
     const jobs = data.bookings.filter(b => b.visit_date === chosenDate && b.kind === "booking" && b.status !== "cancelled");
     const nextJobsDate = data.bookings.filter(b => b.kind === 'booking' && b.status !== 'cancelled' && b.visit_date > chosenDate).map(b => b.visit_date).sort()[0];
     const emptyDay = `<p class="empty-day-message">No jobs for this day</p><div class="empty-day-actions"><a class="button new-booking" href="${esc(adminHref('/admin/bookings/new?date='+encodeURIComponent(chosenDate)))}">+ New booking for this day</a><button type="button" id="next-jobs-day" ${nextJobsDate ? '' : 'disabled'}>Next day with jobs →</button></div>${nextJobsDate ? '' : '<p class="muted">No later jobs scheduled.</p>'}`;
-    const planningJob = (b:Booking) => `<div class="planning-job-wrap"><button type="button" draggable="true" class="planning-job service-${esc(service(serviceOf(b,ROSTER_SERVICES)||"")?.division || b.division || "other")} ${b.team_id?"planning-assigned":""}" data-plan-job="${esc(b.id)}"><strong>${esc(service(serviceOf(b,ROSTER_SERVICES)||"")?.name || bookingServiceName(b))}</strong><span>${esc(b.customer_name)}</span><span>${esc(formatAddress(b))}</span><span>${money(b.total)} · ${esc(teams.find(t=>t.team_id===b.team_id)?.name || (b.team_id?"Team off roster":"No team"))}</span><small>${esc(displaySessions(b).join(" + ") || sessionLabel(b))} · ${b.session_length??1} session${(b.session_length??1)===1?"":"s"}</small></button>${serviceMissing(b,ROSTER_SERVICES)?missingServiceTag(b):""}${!b.team_id && b.status!=="completed"?`<button type="button" class="text-action auto-team-job" data-auto-team="${esc(b.id)}">Auto team-up<span class="sr-only"> for ${esc(b.customer_name)}</span></button>`:""}</div>`;
+    setPhotoRoster(state);
+    const planningJob = (b:Booking) => `<div class="planning-job-wrap"><button type="button" draggable="true" class="planning-job service-${esc(service(serviceOf(b,ROSTER_SERVICES)||"")?.division || b.division || "other")} ${b.team_id?"planning-assigned":""}" data-plan-job="${esc(b.id)}"><strong>${esc(service(serviceOf(b,ROSTER_SERVICES)||"")?.name || bookingServiceName(b))}</strong><span>${esc(b.customer_name)}</span><span>${esc(formatAddress(b))}</span><span>${money(b.total)} · ${esc(teams.find(t=>t.team_id===b.team_id)?.name || (b.team_id?"Team off roster":"No team"))}</span><small>${esc(displaySessions(b).join(" + ") || sessionLabel(b))} · ${b.session_length??1} session${(b.session_length??1)===1?"":"s"}</small></button>${teamPhotos(b,state)}${serviceMissing(b,ROSTER_SERVICES)?missingServiceTag(b):""}${!b.team_id && b.status!=="completed"?`<button type="button" class="text-action auto-team-job" data-auto-team="${esc(b.id)}">Auto team-up<span class="sr-only"> for ${esc(b.customer_name)}</span></button>`:""}</div>`;
     const available = state.people.filter((p) =>
       p.active &&
       !state.members.some((m) => m.date === chosenDate && m.person_id === p.id)
@@ -744,7 +762,7 @@ function jobCard(job: Booking) {
     oldEvening(job) ? "Evening (old)" : span.join(" + ")
   }${
     !oldEvening(job) ? ` · ${job.session_length ?? 1} session${(job.session_length??1)===1?"":"s"}` : ""
-  }</span></button>${missingServiceTag(job)}`;
+  }</span></button>${teamPhotos(job)}${missingServiceTag(job)}`;
 }
 function sessionCell(
   date: string,
@@ -772,7 +790,7 @@ function sessionCell(
       : ""
   }<small class="slot-meta">${booked.length ? "Occupied" : "0 of 1 booked"}${
     blocked && booked.length ? " · Blocked" : ""
-  }</small>${
+  }</small>${!booked.length?teamPhotos({visit_date:date,team_id:team.team_id,customer_name:team.name} as Booking,state):""}${
     session === "Midday"
       ? `<div class="crew-lunch"><strong>Crew lunch · 30 min</strong><span>${
         lunchLabel(team.lunch_start || "12:00")
@@ -850,7 +868,7 @@ function dayGrid(date: string, state: Roster, jobs: Booking[]) {
       }"><div class="schedule-team-label"><h3>${
         esc(t.name)
       }</h3><div class="member-photos">${
-        membersOf(state, t).map((p) => avatar(p, true)).join("")
+        teamPhotos({visit_date:date,team_id:t.team_id,customer_name:t.name} as Booking,state)
       }</div><p>${esc(t.vehicle || "No vehicle")} · ${
         esc(
           membersOf(state, t).map((p) =>
@@ -885,6 +903,7 @@ function serviceLengthControls(state: Roster) {
 export async function renderSchedule() {
   try {
     const [state, data] = await Promise.all([loadRoster(), load()]);
+    setPhotoRoster(state);
     const week = scheduleView === "week", month=scheduleView==="month",
       first = week ? monday(chosenDate) : chosenDate,
       dates = month ? monthDates(chosenDate) : Array.from(
@@ -1151,6 +1170,7 @@ async function assignmentPanel(
 ) {
   try {
     const [state, data] = await Promise.all([loadRoster(), load()]);
+    setPhotoRoster(state);
     job = data.bookings.find((j) => j.id === job.id) || job;
     const resolved = serviceOf(job, ROSTER_SERVICES);
     const el = panel(

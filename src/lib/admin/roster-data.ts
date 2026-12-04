@@ -1,3 +1,4 @@
+import {workerAvailability} from "../../../supabase/functions/_shared/team-schema";
 import {validateLockDates,lockBatches,type BulkLockPlan} from "./bulk-lock";
 import {lockScopeServices} from "./lock-scope";
 import { db, demo, guard, load, updateBooking } from "./data";
@@ -48,6 +49,7 @@ export async function loadRoster(): Promise<Roster> {
       state.blocks = state.blocks.filter((b) =>
         ["Morning", "Midday", "Afternoon"].includes(b.session)
       );
+      state.people.forEach(p=>p.availability=workerAvailability(p.availability));
       return state;
     }
     const data = await load();
@@ -114,7 +116,7 @@ export async function loadRoster(): Promise<Roster> {
   let urls: any[] = [];
   if (photos.length) {
     const result = await db.storage.from("admin-people-photos")
-      .createSignedUrls(photos.map((p) => p.photo_path), 3600);
+      .createSignedUrls(photos.map((p) => p.photo_path), 900);
     if (result.error) {
       throw new Error(
         "Could not load private person photos. " + result.error.message,
@@ -125,6 +127,7 @@ export async function loadRoster(): Promise<Roster> {
   return {
     people: people.map((p) => ({
       ...p,
+      availability:workerAvailability(p.availability),
       skills: skills.filter((s) => s.person_id === p.id).map((s) =>
         s.skill_id
       ),
@@ -182,6 +185,7 @@ function validateDemo(state: Roster, jobs: Booking[]) {
   }
 }
 export async function savePerson(person: Person, photo?: File) {
+  if(person.status==='applicant')throw new Error('Review and approve the applicant first.');
   if (!person.id?.trim()) throw new Error("Person ID is missing. Reload People before saving.");
   for (const id of person.skills) { const message=trainingDateError(person.training_dates?.[id]); if(message) throw new Error(message); }
   const roster = await loadRoster(), awaitedSkills = roster.skills || DEFAULT_SKILLS;
@@ -198,7 +202,9 @@ export async function savePerson(person: Person, photo?: File) {
   if (demo) {
     const state = await loadRoster();
     const updated = { ...person };
+    if(!person.photo_path && !photo)delete updated.photo_url;
     if (photo) {
+      updated.photo_path=person.id+'/demo-photo.jpg';
       updated.photo_url = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => resolve(String(reader.result));
@@ -223,38 +229,22 @@ export async function savePerson(person: Person, photo?: File) {
     sessionStorage.setItem("livo-admin-demo", JSON.stringify(data));
     return;
   }
-  const args = {
-    p_id: person.id,
-    p_name: person.name,
-    p_phone: person.phone,
-    p_role: person.role,
-    p_active: person.active,
-    p_skills: person.skills,
-    p_training_dates: person.training_dates,
-    p_photo_path: person.photo_path,
+  const profile = {
+    ...person,email:person.email||'',city:person.city||'',source:person.source||'livo_staff',availability:person.availability||{days:[],sessions:[]},has_vehicle:!!person.has_vehicle,has_drivers_license:!!person.has_drivers_license,
   };
-  await rpc("admin_save_person", args);
+  const oldPath=previous?.photo_path;
+  await rpc("admin_save_team_person", {p_person:profile});
   if (photo) {
-    const ext = photo.type === "image/jpeg"
-      ? "jpg"
-      : photo.type === "image/png"
-      ? "png"
-      : "webp";
+    const ext=photo.type==='image/png'?'png':photo.type==='image/webp'?'webp':'jpg';
     const path = `${person.id}/${crypto.randomUUID()}.${ext}`;
-    const uploaded = await db.storage.from("admin-people-photos").upload(
-      path,
-      photo,
-      { contentType: photo.type, upsert: false },
-    );
-    if (uploaded.error) {
-      throw new Error(
-        "Person saved; photo upload failed. Retry to upload the photo. " +
-          uploaded.error.message,
-      );
-    }
-    await rpc("admin_save_person", { ...args, p_photo_path: path });
-    person.photo_path = path;
+    await rpc("admin_prepare_team_photo",{p_person:person.id,p_path:path});
+    const uploaded = await db.storage.from("admin-people-photos").upload(path,photo,{contentType:photo.type,upsert:false});
+    if(uploaded.error)throw new Error("Person saved; photo upload failed. Retry to upload the photo. "+uploaded.error.message);
+    try{await rpc("admin_save_team_person",{p_person:{...profile,photo_path:path}});person.photo_path=path;}
+    catch(error){await db.storage.from("admin-people-photos").remove([path]);throw error;}
   }
+  if(oldPath && oldPath!==person.photo_path){const removed=await db.storage.from("admin-people-photos").remove([oldPath]);if(removed.error)console.warn("Old private photo queued for maintenance cleanup.");}
+
 }
 export async function saveDailyTeam(
   date: string,
@@ -593,6 +583,8 @@ export async function setPersonActive(personId: string, active: boolean) {
   }
   const state=await loadRoster(), person=state.people.find(p=>p.id===personId);
   if(!person) throw new Error('Person not found. Reload People before saving.');
+  if(active&&person.status==='applicant')throw new Error('Approve this applicant before activating them.');
+  if(active&&person.source==='careers_page'&&!person.skills.some(id=>!trainingDateError(person.training_dates?.[id])))throw new Error('Add LIVO training dates before activating this person for jobs.');
   person.active=active;const data=await load();validateDemo(state,data.bookings);saveDemo(state);
   const staff=data.staff.find(p=>p.id===personId);if(staff)staff.active=active;
   sessionStorage.setItem('livo-admin-demo',JSON.stringify(data));
