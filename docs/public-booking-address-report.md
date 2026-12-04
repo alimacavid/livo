@@ -64,8 +64,9 @@ index 0d532bf..aacc60d 100644
 - New `tests/public-booking-address.edge.test.ts` captures the function's database insert and both email bodies, verifies unit/city/postal persistence, validates overlength unit rejection and old payload compatibility, and checks customer/LIVO SMS lengths <=160 even for a long service name. No real database or provider requests occur.
 - B1 public availability/conflict-recovery browser test still passes.
 - Desktop/phone address, suggestions, email shortcuts and Review have zero axe WCAG 2.2 AA violations and no horizontal overflow.
+- The deployed preview bundle also passed the mocked desktop/phone end-to-end test, including structured payloads; screenshots below the user report use fixture data from that deployed bundle.
 - Screenshots are outside the repository and use fixture data; they are not committed.
 
 ## Deployment boundary
 
-No merge, SQL application, function deployment, or live booking/person writes. Claude reviews the exact function diff and controls its deployment. Real Google preview acceptance depends on the website restriction entry above; mocked tests verify the full component independently of key restrictions.
+No merge, SQL application, function deployment, or live booking/person writes. Claude reviews the exact function diff and controls its deployment. Real Google preview acceptance was verified on 2026-12-04: five suggestions appeared for 2789 Shaughnessy, and keyboard selection filled street 2789 Shaughnessy St, city Port Coquitlam and postal V3C 0C3 into separate editable fields. The current key accepts this preview host. No booking was submitted. Mocked tests additionally cover Google subpremise/unit autofill and failure cases.
