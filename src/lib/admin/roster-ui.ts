@@ -1,3 +1,5 @@
+import {livoConfirm} from "../livo-confirm";
+import {personSections,reviewSections} from "./person-profile";
 import {phoneControl} from "./phone-control";
 import {applications,applicationAction,applicantSkills,exportTeam,type Application} from "./careers-admin";
 import {attachPhotoCrop} from "./photo-crop";
@@ -283,10 +285,12 @@ export async function renderPeople() {
 }
 function reviewApplicant(person:Person,app:Application){
  const requestId=crypto.randomUUID();
- const el=panel('Application · '+person.name,`<p><strong>Applicant</strong> · Source: Careers page</p><p>${phoneControl(person.phone,person.name)} · ${esc(person.email)} · ${esc(person.city)}</p><h3>Claimed skills</h3><p>${esc(applicantSkills(app)||'None selected')} — not verified</p><h3>Available from</h3><p>${esc(person.available_from||"Not specified")}</p><h3>Availability</h3><p>${esc(person.availability?.days.join(', '))}<br/>${esc(workerAvailability(person.availability).sessions.map(workerShiftLabel).join(', '))}</p><p>Vehicle: ${person.has_vehicle?'Yes':'No'} · Driver’s licence: ${person.has_drivers_license?'Yes':'No'}</p><p class="application-note">${esc(app.note)}</p><div class="actions"><button type="button" data-app-files>View private resume / photo</button><button type="button" class="primary" data-app-approve>Approve → Crew</button><button type="button" data-app-reject>Reject and delete</button></div><div data-app-links></div><p class="muted">Approving keeps this person’s ID. They stay Off until LIVO training dates are recorded. Rejecting deletes the application and its private files.</p>`);
+ const el=panel('Application · '+person.name,`${reviewSections(person,app,skillCatalog)}<p class="muted">Approving keeps this person’s ID. They stay Off until LIVO training dates are recorded. Rejecting deletes the application and its private files.</p><footer class="person-save-bar"><span>Review application</span><div><button type="button" data-app-reject>Reject and delete</button><button type="button" class="primary" data-app-approve>Approve → Crew</button></div></footer>`);
+ el.classList.add('person-profile-dialog');
  el.querySelector<HTMLButtonElement>('[data-app-files]')!.onclick=e=>void run(el,async()=>{const result=await applicationAction(app,'view',requestId),target=el.querySelector('[data-app-links]')!;target.replaceChildren();if(result.demo){target.textContent='Fixture only: no live private files are opened.';return;}for(const [key,url] of Object.entries(result.links)){if(typeof url!=='string')continue;const a=document.createElement('a');a.href=url;a.target='_blank';a.rel='noopener';a.textContent=key==='resume'?'Open resume':'Open photo';target.append(a,document.createElement('br'));} },'Private links expire in 5 minutes.');
  el.querySelector<HTMLButtonElement>('[data-app-approve]')!.onclick=e=>void run(el,async()=>{await applicationAction(app,'approve',requestId);el.close();await renderPeople();},'Approved, awaiting training.');
- el.querySelector<HTMLButtonElement>('[data-app-reject]')!.onclick=e=>{if(!confirm('Reject this application and permanently delete its private files?'))return;void run(el,async()=>{await applicationAction(app,'reject',requestId);el.close();await renderPeople();});};
+ let rejecting=false;
+ el.querySelector<HTMLButtonElement>('[data-app-reject]')!.onclick=async()=>{if(rejecting)return;rejecting=true;try{if(!await livoConfirm({title:'Reject this application?',message:'This permanently deletes the application and its private files.',action:'Reject and delete'}))return;await run(el,async()=>{await applicationAction(app,'reject',requestId);el.close();await renderPeople();});}finally{rejecting=false;}};
 }
 function editPerson(existing?: Person) {
   const person: Person = existing
@@ -302,29 +306,27 @@ function editPerson(existing?: Person) {
     };
   const el = panel(
     existing ? "Edit person" : "Add person",
-    `<form id="person-form"><div data-person-photo-editor></div><label class="field">Name<input name="name" value="${
-      esc(person.name)
-    }" required maxlength="120"/></label><label class="field">Phone<input name="phone" type="tel" value="${
-      esc(person.phone)
-    }" required/></label><label class="field">Email<input name="email" type="email" maxlength="200" value="${esc(person.email||'')}"/></label><label class="field">City<input name="city" maxlength="120" value="${esc(person.city||'')}"/></label><label class="field">Source<select name="source">${Object.entries(TEAM_SOURCES).map(([id,label])=>`<option value="${id}" ${(person.source||'livo_staff')===id?'selected':''}>${label}</option>`).join('')}</select></label><fieldset class="skill-checkboxes"><legend>Worker availability (optional)</legend>${WORK_DAYS.map(day=>`<label class="check"><input type="checkbox" name="availability_days" value="${day}" ${person.availability?.days.includes(day)?'checked':''}/>${day}</label>`).join('')}${WORK_SESSIONS.map(session=>`<label class="check"><input type="checkbox" name="availability_sessions" value="${session}" ${workerAvailability(person.availability).sessions.includes(session)?'checked':''}/>${esc(workerShiftLabel(session))}</label>`).join('')}<button type="button" data-any-worker-time>Any time</button><p class="muted">${esc(WORK_SHIFT_HINT)}</p></fieldset><label class="check"><input type="checkbox" name="has_vehicle" ${person.has_vehicle?'checked':''}/> Has vehicle</label><label class="check"><input type="checkbox" name="has_drivers_license" ${person.has_drivers_license?'checked':''}/> Has driver's licence</label><label class="field">Role<select name="role"><option ${
-      person.role === "Crew" ? "selected" : ""
-    }>Crew</option><option ${
-      person.role === "Lead" ? "selected" : ""
-    }>Lead</option></select></label><label class="check"><input type="checkbox" name="active" ${
-      person.active ? "checked" : ""
-    }/> Active</label><fieldset class="skill-checkboxes"><legend>LIVO service skills</legend>${
-      skillCatalog.map((s) =>
-        `<div class="training-skill-row"><label class="check"><input type="checkbox" name="skills" value="${
-          esc(s.id)
-        }" ${person.skills.includes(s.id) ? "checked" : ""}/> ${
-          esc(s.name)
-        }</label><label class="field training-date" ${person.skills.includes(s.id) ? '' : 'hidden'}>Trained on<span class="sr-only"> ${esc(s.name)}</span><input type="date" name="trained:${esc(s.id)}" min="2020-01-01" max="${localParts().date}" value="${esc(person.training_dates?.[s.id] || '')}" ${person.skills.includes(s.id) ? 'required' : 'disabled'}/></label></div>`
-      ).join("")
-    }</fieldset><button class="primary">Save person</button></form>`,
+    `<form id="person-form" class="person-profile-form">${personSections(person,skillCatalog)}<footer class="person-save-bar"><span data-unsaved-status>No changes yet</span><div><button type="button" data-person-cancel>Cancel</button><button class="primary">Save person</button></div></footer></form>`,
   );
+  el.classList.add('person-profile-dialog');
   const form = el.querySelector("form")!;
-  form.querySelector<HTMLButtonElement>('[data-any-worker-time]')!.onclick=()=>{const inputs=[...form.querySelectorAll<HTMLInputElement>('[name=availability_sessions]')],all=inputs.every(input=>input.checked);inputs.forEach(input=>input.checked=!all);};
-  const photoEditor=attachPhotoCrop(form.querySelector<HTMLElement>('[data-person-photo-editor]')!,person.photo_url);
+  let saved=false,photoChanged=false;
+  const snapshot=()=>JSON.stringify([...new FormData(form).entries()]);
+  let initial="";
+  const dirty=()=>snapshot()!==initial||photoChanged||photoEditor.isPending;
+  const changed=()=>{form.querySelector('[data-person-active-label]')!.textContent=(form.elements.namedItem('active') as HTMLInputElement).checked?'Active':'Off';el.querySelector('[data-unsaved-status]')!.textContent=dirty()?'Unsaved changes':'No changes yet';};
+  const photoEditor=attachPhotoCrop(form.querySelector<HTMLElement>('[data-person-photo-editor]')!,person.photo_url,{allowAdjust:true,onChange:()=>{photoChanged=true;changed();},onStateChange:()=>queueMicrotask(changed)});
+  initial=snapshot();
+  form.addEventListener('input',changed);form.addEventListener('change',changed);
+  for(const [selector,name] of [['[data-any-worker-time]','availability_sessions'],['[data-any-day]','availability_days']]){
+    form.querySelector<HTMLButtonElement>(selector)!.onclick=()=>{const inputs=[...form.querySelectorAll<HTMLInputElement>(`[name=${name}]`)],all=inputs.every(input=>input.checked);inputs.forEach(input=>input.checked=!all);changed();};
+  }
+  let closing=false;
+  const close=async()=>{if(closing)return;closing=true;try{if(!saved&&dirty()&&!await livoConfirm({title:'Discard unsaved changes?',message:'Your changes to this person have not been saved.',action:'Discard changes'}))return;el.close();}finally{closing=false;}};
+  el.querySelector('[data-close]')!.replaceWith(el.querySelector('[data-close]')!.cloneNode(true));
+  el.querySelector<HTMLButtonElement>('[data-close]')!.onclick=close;
+  form.querySelector<HTMLButtonElement>('[data-person-cancel]')!.onclick=close;
+  el.addEventListener('cancel',e=>{e.preventDefault();close();});
   el.addEventListener('close',()=>photoEditor.dispose(),{once:true});
   const validateDate = (input: HTMLInputElement) => {
     const message=input.disabled?'':input.validity.badInput?'Enter a complete, real Trained on date.':trainingDateError(input.value);
@@ -359,13 +361,14 @@ function editPerson(existing?: Person) {
         phone: normalized,
         role: f.get("role"),
         active: f.has("active"),
-        email:String(f.get('email')||''),city:String(f.get('city')||''),source:String(f.get('source')||'livo_staff'),availability:{days:f.getAll('availability_days').map(String),sessions:f.getAll('availability_sessions').map(String)},has_vehicle:f.has('has_vehicle'),has_drivers_license:f.has('has_drivers_license'),
+        email:String(f.get('email')||''),city:String(f.get('city')||''),source:String(f.get('source')||'livo_staff'),availability:{days:f.getAll('availability_days').map(String),sessions:f.getAll('availability_sessions').map(String)},has_vehicle:f.get('has_vehicle')==='yes',has_drivers_license:f.get('has_drivers_license')==='yes',available_from:String(f.get('available_from')||'')||null,
         skills: f.getAll("skills").map(String),
         training_dates: Object.fromEntries(f.getAll("skills").map(id => [String(id),String(f.get("trained:"+id) || "")])),
       });
       const photo = photoEditor.file;
       if(photoEditor.removed){person.photo_path=null;delete person.photo_url;}
       await savePerson(person, photo);
+      saved=true;
       el.close();
       await renderPeople();
     });

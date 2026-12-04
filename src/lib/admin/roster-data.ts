@@ -234,6 +234,8 @@ export async function savePerson(person: Person, photo?: File) {
   };
   const oldPath=previous?.photo_path;
   await rpc("admin_save_team_person", {p_person:profile});
+  const startDate=await db.from("people").update({available_from:person.available_from||null}).eq("id",person.id);
+  if(startDate.error)throw new Error("Person saved, but available-from date could not be saved. "+startDate.error.message);
   if (photo) {
     const ext=photo.type==='image/png'?'png':photo.type==='image/webp'?'webp':'jpg';
     const path = `${person.id}/${crypto.randomUUID()}.${ext}`;
