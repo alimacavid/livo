@@ -4,7 +4,7 @@ import {
   type DailyTeam,
   type ServiceNeeds,
   missingNeeds,
-  validTrainingDate,
+  trainingDateError,
   datePlus,
   eligibleTeam,
   mappedSession,
@@ -180,12 +180,10 @@ function validateDemo(state: Roster, jobs: Booking[]) {
   }
 }
 export async function savePerson(person: Person, photo?: File) {
+  if (!person.id?.trim()) throw new Error("Person ID is missing. Reload People before saving.");
+  for (const id of person.skills) { const message=trainingDateError(person.training_dates?.[id]); if(message) throw new Error(message); }
   const roster = await loadRoster(), awaitedSkills = roster.skills || DEFAULT_SKILLS;
   const previous = roster.people.find(p => p.id === person.id);
-  for (const id of person.skills) {
-    const date = person.training_dates?.[id];
-    if ((date != null && !validTrainingDate(date)) || (!date && !previous?.skills.includes(id))) throw new Error("Choose a valid Trained on date for each newly ticked skill.");
-  }
   person = {...person, training_dates:Object.fromEntries(person.skills.map(id => [id,person.training_dates?.[id] || previous?.training_dates?.[id] || null]))};
   if (
     photo &&
@@ -580,4 +578,19 @@ export async function createJobTeam(job: Booking, session: Session, name: string
   validateDemo(candidate,[...data.bookings.filter(b => b.id !== job.id),{...job,team_id:team,session,session_length:serviceLength(state,service),admin_service_id:service}]);
   saveDemo(candidate);
   await updateBooking(job.id,{team_id:team,session,session_length:serviceLength(state,service),admin_service_id:service,crew_lead_id:lead,...(sessionOf(job)!==session?{scheduled_start_at:null}:{})});
+}
+
+export async function setPersonActive(personId: string, active: boolean) {
+  if (!personId?.trim()) throw new Error('Person ID is missing. Reload People before saving.');
+  if (!demo) {
+    if (!(await guard())) throw new Error('Admin session required.');
+    const {error}=await db.from('people').update({active}).eq('id',personId).select('id').single();
+    if (error) throw new Error(error.message);
+    return;
+  }
+  const state=await loadRoster(), person=state.people.find(p=>p.id===personId);
+  if(!person) throw new Error('Person not found. Reload People before saving.');
+  person.active=active;const data=await load();validateDemo(state,data.bookings);saveDemo(state);
+  const staff=data.staff.find(p=>p.id===personId);if(staff)staff.active=active;
+  sessionStorage.setItem('livo-admin-demo',JSON.stringify(data));
 }

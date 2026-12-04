@@ -1,4 +1,4 @@
-import type { Booking } from "./model.ts";
+import { localParts, type Booking } from "./model.ts";
 export const SESSIONS = ["Morning", "Midday", "Afternoon"] as const;
 export type Session = typeof SESSIONS[number];
 export type Service = {
@@ -66,6 +66,13 @@ export function validTrainingDate(value: unknown): value is string {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const date = new Date(value + 'T12:00:00Z');
   return Number.isFinite(+date) && date.toISOString().slice(0,10) === value;
+}
+export function trainingDateError(value: unknown, today = localParts().date) {
+  if (value == null || value === '') return 'Trained on is required for every ticked skill.';
+  if (!validTrainingDate(value)) return 'Enter a complete, real Trained on date.';
+  if (value < '2020-01-01') return 'Trained on cannot be before 2020-01-01.';
+  if (value > today) return 'Trained on cannot be in the future.';
+  return '';
 }
 export function sessionOf(job: Booking): Session | null {
   const session = job.session === undefined

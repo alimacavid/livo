@@ -11,6 +11,7 @@ import {
   removeDailyTeam,
   saveLunch,
   savePerson,
+  setPersonActive,
   saveServiceLength,
   setBlocks,
   setLead,
@@ -26,6 +27,7 @@ import {
   needsOf,
   missingNeeds,
   crewWarning,
+  trainingDateError,
   teamServices,
   type Skill,
   lunchLabel,
@@ -246,7 +248,7 @@ export async function renderPeople() {
         b.onclick = () => {
           const p = state.people.find((p) => p.id === b.dataset.togglePerson)!;
           void run(b, async () => {
-            await savePerson({ ...p, active: !p.active });
+            await setPersonActive(p.id, !p.active);
             await renderPeople();
           });
         },
@@ -285,14 +287,28 @@ function editPerson(existing?: Person) {
           esc(s.id)
         }" ${person.skills.includes(s.id) ? "checked" : ""}/> ${
           esc(s.name)
-        }</label><label class="field training-date" ${person.skills.includes(s.id) ? '' : 'hidden'}>Trained on<span class="sr-only"> ${esc(s.name)}</span><input type="date" name="trained:${esc(s.id)}" value="${esc(person.training_dates?.[s.id] || '')}" ${person.skills.includes(s.id) ? 'required' : 'disabled'}/></label></div>`
+        }</label><label class="field training-date" ${person.skills.includes(s.id) ? '' : 'hidden'}>Trained on<span class="sr-only"> ${esc(s.name)}</span><input type="date" name="trained:${esc(s.id)}" min="2020-01-01" max="${localParts().date}" value="${esc(person.training_dates?.[s.id] || '')}" ${person.skills.includes(s.id) ? 'required' : 'disabled'}/></label></div>`
       ).join("")
     }</fieldset><button class="primary">Save person</button></form>`,
   );
   const form = el.querySelector("form")!;
+  const validateDate = (input: HTMLInputElement) => {
+    const message=input.disabled?'':input.validity.badInput?'Enter a complete, real Trained on date.':trainingDateError(input.value);
+    input.setCustomValidity(message);
+    return message;
+  };
+  const showDateError = (input: HTMLInputElement) => {
+    const message=validateDate(input) || 'Enter a complete, real Trained on date.';
+    el.querySelector('.dialog-status')!.textContent=message;
+  };
+  form.querySelectorAll<HTMLInputElement>('.training-date input').forEach(input=>{
+    input.oninput=()=>{const message=validateDate(input);el.querySelector('.dialog-status')!.textContent=message;};
+    input.addEventListener('invalid',()=>showDateError(input));
+    validateDate(input);
+  });
   form.querySelectorAll<HTMLInputElement>('[name=skills]').forEach(input => input.onchange = () => {
     const row=input.closest('.training-skill-row')!, date=row.querySelector<HTMLInputElement>('input[type=date]')!, label=row.querySelector<HTMLElement>('.training-date')!;
-    label.hidden=!input.checked;date.disabled=!input.checked;date.required=input.checked;
+    label.hidden=!input.checked;date.disabled=!input.checked;date.required=input.checked;validateDate(date);
     if (input.checked) date.focus();
   });
   form.onsubmit = (e) => {

@@ -1,3 +1,5 @@
+Latest update: [People save fix and strict training dates](admin-people-save-fix-report.md).
+
 Latest update: [Admin address autocomplete](admin-address-report.md).
 
 Latest update: [People skill training dates](admin-training-dates-report.md).

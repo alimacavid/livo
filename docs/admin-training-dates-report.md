@@ -1,3 +1,5 @@
+Latest update: [People save fix and strict training dates](admin-people-save-fix-report.md).
+
 # People skill training dates
 
 Branch: `admin-phase2`. No merge, SQL application or function deployment.
