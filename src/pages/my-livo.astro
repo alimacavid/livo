@@ -15,6 +15,7 @@ import { PHONE, PHONE_TEL } from '../data/services';
 </Base>
 
 <script>
+  import { livoConfirm } from '../lib/livo-confirm';
   import { TEST, sendCode, verifyCode, signedIn, getProfile, signOut, removePlace, clearTestData, normPhone, type Profile } from '../lib/api';
 
   const $ = (s: string) => document.querySelector(s) as HTMLElement;
@@ -138,7 +139,12 @@ import { PHONE, PHONE_TEL } from '../data/services';
     else if (act === 'signout') { await signOut(); st.profile = null; st.step = 'phone'; st.phone = ''; render(); $('#ml-live').textContent = 'Signed out'; }
     else if (act === 'wipe') { clearTestData(); st.profile = null; st.step = 'phone'; render(); $('#ml-live').textContent = 'Test data cleared'; }
     else if (b.dataset.rm) {
-      if (!confirm('Remove this saved place?')) return;
+      if (b.dataset.confirming) return;
+      b.dataset.confirming = 'true';
+      let accepted = false;
+      try { accepted = await livoConfirm({ title: 'Remove this saved place?', message: 'This removes the saved address from My LIVO. Your past jobs stay in your history.', action: 'Remove place' }); }
+      finally { delete b.dataset.confirming; }
+      if (!accepted) return;
       await removePlace(b.dataset.rm); await loadProfile(); $('#ml-live').textContent = 'Place removed';
     }
   });

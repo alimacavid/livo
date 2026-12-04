@@ -1,3 +1,4 @@
+import {livoConfirm} from "../livo-confirm";
 import {personSections,reviewSections} from "./person-profile";
 import {phoneControl} from "./phone-control";
 import {applications,applicationAction,applicantSkills,exportTeam,type Application} from "./careers-admin";
@@ -288,7 +289,8 @@ function reviewApplicant(person:Person,app:Application){
  el.classList.add('person-profile-dialog');
  el.querySelector<HTMLButtonElement>('[data-app-files]')!.onclick=e=>void run(el,async()=>{const result=await applicationAction(app,'view',requestId),target=el.querySelector('[data-app-links]')!;target.replaceChildren();if(result.demo){target.textContent='Fixture only: no live private files are opened.';return;}for(const [key,url] of Object.entries(result.links)){if(typeof url!=='string')continue;const a=document.createElement('a');a.href=url;a.target='_blank';a.rel='noopener';a.textContent=key==='resume'?'Open resume':'Open photo';target.append(a,document.createElement('br'));} },'Private links expire in 5 minutes.');
  el.querySelector<HTMLButtonElement>('[data-app-approve]')!.onclick=e=>void run(el,async()=>{await applicationAction(app,'approve',requestId);el.close();await renderPeople();},'Approved, awaiting training.');
- el.querySelector<HTMLButtonElement>('[data-app-reject]')!.onclick=e=>{if(!confirm('Reject this application and permanently delete its private files?'))return;void run(el,async()=>{await applicationAction(app,'reject',requestId);el.close();await renderPeople();});};
+ let rejecting=false;
+ el.querySelector<HTMLButtonElement>('[data-app-reject]')!.onclick=async()=>{if(rejecting)return;rejecting=true;try{if(!await livoConfirm({title:'Reject this application?',message:'This permanently deletes the application and its private files.',action:'Reject and delete'}))return;await run(el,async()=>{await applicationAction(app,'reject',requestId);el.close();await renderPeople();});}finally{rejecting=false;}};
 }
 function editPerson(existing?: Person) {
   const person: Person = existing
@@ -319,14 +321,13 @@ function editPerson(existing?: Person) {
   for(const [selector,name] of [['[data-any-worker-time]','availability_sessions'],['[data-any-day]','availability_days']]){
     form.querySelector<HTMLButtonElement>(selector)!.onclick=()=>{const inputs=[...form.querySelectorAll<HTMLInputElement>(`[name=${name}]`)],all=inputs.every(input=>input.checked);inputs.forEach(input=>input.checked=!all);changed();};
   }
-  const close=()=>{if(!saved&&dirty()&&!confirm('Discard unsaved changes?'))return;el.close();};
+  let closing=false;
+  const close=async()=>{if(closing)return;closing=true;try{if(!saved&&dirty()&&!await livoConfirm({title:'Discard unsaved changes?',message:'Your changes to this person have not been saved.',action:'Discard changes'}))return;el.close();}finally{closing=false;}};
   el.querySelector('[data-close]')!.replaceWith(el.querySelector('[data-close]')!.cloneNode(true));
   el.querySelector<HTMLButtonElement>('[data-close]')!.onclick=close;
   form.querySelector<HTMLButtonElement>('[data-person-cancel]')!.onclick=close;
   el.addEventListener('cancel',e=>{e.preventDefault();close();});
-  const leaving=(e:BeforeUnloadEvent)=>{if(dirty()&&!saved){e.preventDefault();e.returnValue='';}};
-  window.addEventListener('beforeunload',leaving);
-  el.addEventListener('close',()=>{photoEditor.dispose();window.removeEventListener('beforeunload',leaving);},{once:true});
+  el.addEventListener('close',()=>photoEditor.dispose(),{once:true});
   const validateDate = (input: HTMLInputElement) => {
     const message=input.disabled?'':input.validity.badInput?'Enter a complete, real Trained on date.':trainingDateError(input.value);
     input.setCustomValidity(message);
