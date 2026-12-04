@@ -1,6 +1,7 @@
 {
   "imports": {
-    "https://esm.sh/@supabase/supabase-js@2.86.0": "./support/crew-db.ts"
+    "https://esm.sh/@supabase/supabase-js@2.86.0": "./support/crew-db.ts",
+    "https://esm.sh/@supabase/supabase-js@2": "./support/crew-db.ts"
   },
   "lock": false
 }
