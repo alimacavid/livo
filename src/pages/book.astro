@@ -148,9 +148,32 @@ const COMMERCIAL_DIVS = ['commercial-cleaning', 'restaurant-kitchen-cleaning', '
   .bk-addon-controls { display: flex; align-items: center; justify-content: space-between; gap: 4px; width: 112px; }
   .bk-addon-controls button { width: 44px; height: 44px; flex: none; border-radius: 999px; }
   .bk-addon-controls output { min-width: 16px; text-align: center; font-size: 14px; font-weight: 700; }
+
+  .bk-address-unit-row { display:grid; grid-template-columns:minmax(0,1fr) 100px; gap:10px; align-items:start; }
+  .bk-address-unit-row > * { min-width:0; }
+  .bk-address-field { position:relative; }
+  .bk-unit-input { position:relative; display:block; margin-top:4px; }
+  .bk-unit-input > span { position:absolute; left:12px; top:50%; transform:translateY(-50%); color:var(--color-muted); pointer-events:none; }
+  .bk-unit-input input { padding-left:28px; padding-right:10px; }
+  .bk-city-postal-row { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,.7fr); gap:10px; align-items:start; }
+  .bk-city-postal-row > div:first-child { margin-top:.75rem; }
+  .bk-address-suggestions { position:absolute; top:100%; left:0; width:max(100%,280px); max-width:calc(100vw - 32px); z-index:50; padding:4px; background:white; border:1px solid var(--color-line); border-radius:12px; box-shadow:0 8px 20px #2521321a; }
+  .bk-address-suggestions ul { list-style:none; margin:0; padding:0; }
+  .bk-address-suggestions [role=option] { min-height:44px; padding:12px; cursor:pointer; overflow-wrap:anywhere; font-size:14px; }
+  .bk-address-suggestions [role=option]:hover,.bk-address-suggestions [aria-selected=true] { background:var(--color-purple-soft); color:var(--color-purple); }
+  .bk-address-suggestions > img { display:block; margin:8px 10px; width:120px; height:14px; }
+  .bk-email-domains { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
+  .bk-email-domains button,.bk-email-typo button { min-height:44px; padding:8px 12px; border:1px solid var(--color-line); border-radius:12px; background:var(--color-purple-soft); color:var(--color-purple); font-size:13px; font-weight:600; }
+  #bk-view #c-email { min-height:44px; }
+  .bk-email-typo { margin-top:8px; overflow-wrap:anywhere; font-size:13px; color:var(--color-purple); }
+  .bk-address-suggestions[hidden],.bk-email-domains[hidden],.bk-email-typo[hidden] { display:none; }
+  html.bk-tight #bk-view .bk-address-unit-row input,html.bk-tighter #bk-view .bk-address-unit-row input,html.bk-tight #bk-view .bk-city-postal-row input,html.bk-tighter #bk-view .bk-city-postal-row input { min-height:44px; }
 </style>
 
 <script>
+  import { attachAddressAutocomplete } from '../lib/admin/address-autocomplete';
+  import { attachEmailShortcuts, validEmail } from '../lib/admin/email-shortcuts';
+  import { formatAddress } from '../../supabase/functions/_shared/address';
   import { windowSession, vancouverToday } from '../lib/public-sessions';
   import { getAvailability, SLOT_UNAVAILABLE, type Availability, TEST, sendRequest, signedIn, getProfile, normPhone, type Profile, type Place } from '../lib/api';
 
@@ -188,7 +211,7 @@ const COMMERCIAL_DIVS = ['commercial-cleaning', 'restaurant-kitchen-cleaning', '
     month: (() => { const [y, m] = vancouverToday().split('-').map(Number); return { y, m: m - 1 }; })(),
     firstTime: true,
     photos: [] as { file: File; url: string }[],
-    c: { name: '', phone: '', email: '', propertyNickname: '', checkoutTime: '', checkinTime: '', entryMethod: '', entryInstructions: '', strataPlan: '', floors: '', siteContact: '', sitePhone: '', moveRole: '', business: '', city: '', address: '', access: '', description: '', notes: '' },
+    c: { name: '', phone: '', email: '', propertyNickname: '', checkoutTime: '', checkinTime: '', entryMethod: '', entryInstructions: '', strataPlan: '', floors: '', siteContact: '', sitePhone: '', moveRole: '', business: '', city: '', postal_code: '', unit: '', address: '', access: '', description: '', notes: '' },
     save: true,
     placeId: q.get('place') ?? '',
     profile: null as Profile | null,
@@ -211,7 +234,7 @@ const COMMERCIAL_DIVS = ['commercial-cleaning', 'restaurant-kitchen-cleaning', '
   const isStrata = () => st.sub === 'strata-cleaning';
   const isMove = () => st.div === 'move-cleaning';
   const isAirbnb = () => st.div === 'airbnb-cleaning';
-  const outsideRecurringZone = () => st.div === 'house-cleaning' && !!st.c.city && !D.noFeeCities.includes(st.c.city);
+  const outsideRecurringZone = () => st.div === 'house-cleaning' && !!st.c.city && !noTravelFee();
   const freqs = (): Freq[] => (sub()?.freqs ?? [{ id: 'onetime', name: 'One-Time', sub: 'Single visit', discount: 0 }]).filter((f) => !outsideRecurringZone() || !['weekly', 'biweekly'].includes(f.id));
   const freq = () => freqs().find((f) => f.id === st.freq) ?? freqs()[0];
   const isQuote = () => !!sub()?.quote || (tier() != null && tier()!.price == null);
@@ -270,8 +293,9 @@ const COMMERCIAL_DIVS = ['commercial-cleaning', 'restaurant-kitchen-cleaning', '
   const esc = (x: string) => x.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
   const money = (n: number) => '$' + Math.round(n).toLocaleString('en-CA');
 
-  const travelFee = () => st.c.city && !D.noFeeCities.includes(st.c.city) ? D.travelFee : 0;
-  const recurringBlocked = () => st.div === 'house-cleaning' && ['weekly', 'biweekly'].includes(st.freq) && !!st.c.city && !D.noFeeCities.includes(st.c.city);
+  const noTravelFee = () => D.noFeeCities.some(city => city.toLowerCase() === st.c.city.trim().toLowerCase());
+  const travelFee = () => st.c.city.trim() && !noTravelFee() ? D.travelFee : 0;
+  const recurringBlocked = () => st.div === 'house-cleaning' && ['weekly', 'biweekly'].includes(st.freq) && !!st.c.city && !noTravelFee();
   function totals() {
     const base = tier()?.price ?? 0;
     const add = isQuote() ? 0 : addons().reduce((s, a) => s + (st.addons[a.id] ?? 0) * a.price, 0);
@@ -551,13 +575,17 @@ const COMMERCIAL_DIVS = ['commercial-cleaning', 'restaurant-kitchen-cleaning', '
         ${fld('name', biz() ? 'Contact name' : 'Full name', 'text', 'name')}
         ${fld('phone', 'Mobile number', 'tel', 'tel', 'tel')}
         ${fld('email', 'Email', 'email', 'email', 'email')}
+        <div id="public-email-domains" class="bk-email-domains" role="group" aria-label="Email domain shortcuts" hidden></div><div id="public-email-typo" class="bk-email-typo" role="status" hidden></div>
       </div>`;
   }
 
   function vAddress() {
     return `${h1(biz() ? 'Where is the business?' : 'Where should we come?', 'Only your crew sees the access notes.')}
       <div class="mt-5">
-        ${fld('address', biz() ? 'Business address' : 'Service address', 'text', 'street-address')}
+        <div class="bk-address-unit-row"><div class="bk-address-field">${fld('address', biz() ? 'Business address' : 'Address', 'text', 'street-address')}<div id="public-address-suggestions" class="bk-address-suggestions" hidden></div></div><div><label for="c-unit" class="text-[13px] font-semibold text-ink/80">Unit / Suite</label><span class="bk-unit-input"><span aria-hidden="true">#</span><input id="c-unit" name="unit" autocomplete="address-line2" maxlength="20" value="${esc(st.c.unit)}" aria-describedby="e-unit" class="h-12 w-full min-w-0 rounded-[8px] border border-line bg-white text-[16px] outline-none focus:border-purple focus:ring-4 focus:ring-purple/15"/></span><p id="e-unit" class="mt-1 text-[13px] text-red-700 empty:hidden"></p></div></div>
+        <p id="public-address-status" role="status" class="mt-1 text-[12px] text-muted">Enter address, city and postal code. Suggestions appear after 3 characters when available.</p>
+        <div class="bk-city-postal-row">${fld('city', 'City', 'text', 'address-level2')}${fld('postal_code', 'Postal code', 'text', 'postal-code', '', false)}</div>
+        <p id="public-travel-status" class="mt-1 text-[12px] text-muted" role="status"></p>
         ${isAirbnb() ? '' : fld('access', biz() ? 'Access notes' : 'Parking, entry and pets', 'text', 'off', '', false)}
         <div class="mt-3"><label for="c-notes" class="text-[13px] font-semibold text-ink/80">Notes <span class="font-normal text-muted">(optional)</span></label>
           <textarea id="c-notes" rows="2" class="resize-none mt-1 w-full px-4 py-3 rounded-[8px] border border-line bg-white text-[16px] outline-none focus:border-purple focus:ring-4 focus:ring-purple/15">${esc(st.c.notes)}</textarea></div>
@@ -591,7 +619,7 @@ const COMMERCIAL_DIVS = ['commercial-cleaning', 'restaurant-kitchen-cleaning', '
         </div>
         <div class="mt-4 pt-4 border-t border-line space-y-1.5 text-[13.5px]">
           <div class="flex justify-between gap-4"><span class="text-muted">${quote ? 'Preferred' : 'When'}</span><span class="font-semibold text-right">${when} · ${esc(st.time)}</span></div>
-          <div class="flex justify-between gap-4"><span class="text-muted">Where</span><span class="font-semibold text-right">${esc(st.c.address)}, ${esc(st.c.city)}</span></div>
+          <div class="flex justify-between gap-4"><span class="text-muted">Where</span><span class="font-semibold text-right">${esc(formatAddress(st.c))}</span></div>
           <div class="flex justify-between gap-4"><span class="text-muted">Contact</span><span class="font-semibold text-right">${esc(st.c.name)} · ${esc(st.c.phone)}</span></div>
         </div>
         ${discountOK() ? `<button id="ft" role="checkbox" aria-checked="${st.firstTime}" class="press mt-4 w-full flex items-center gap-3 p-3 min-h-12 rounded-[12px] transition-colors ${st.firstTime ? 'bg-lime-soft' : 'bg-cloud'} text-left">
@@ -640,7 +668,8 @@ const COMMERCIAL_DIVS = ['commercial-cleaning', 'restaurant-kitchen-cleaning', '
       case 'bathrooms': case 'addons': case 'freq': case 'photos': return true;
       case 'date': return !!st.date && div().times.some(t => slotAvailable(st.date, t.id));
       case 'time': return !!st.time && slotAvailable(st.date, st.time);
-      case 'contact': case 'address': return true;
+      case 'contact': return validEmail(st.c.email);
+      case 'address': return true;
       case 'review': return !st.sending;
     }
     return false;
@@ -660,6 +689,11 @@ const COMMERCIAL_DIVS = ['commercial-cleaning', 'restaurant-kitchen-cleaning', '
     ($('#bk-back') as HTMLButtonElement).disabled = i === 0;
     if (!freqs().some((f) => f.id === st.freq)) st.freq = freqs()[0].id;
     v.innerHTML = ({ service: vService, city: vCity, size: vSize, bathrooms: vBathrooms, addons: vAddons, photos: vPhotos, freq: vFreq, date: vDate, time: vTime, contact: vContact, address: vAddress, review: vReview } as any)[st.step]();
+    attachPublicFields();
+    refreshBottom();
+  }
+
+  function refreshBottom() {
     const t = totals(); const tr = tier();
     const tot = !sub() ? '—' : isQuote() ? (junkQuote() ? (junkEstimate() != null ? `from ${money(junkEstimate()!)}` : 'Free quote') : tr?.price != null ? `from ${money(tr.price)}` : 'Free') : money(t.total);
     $('#bk-totlabel').textContent = isQuote() ? (tr?.price == null ? 'Quote' : 'Price') : 'Total';
@@ -668,11 +702,28 @@ const COMMERCIAL_DIVS = ['commercial-cleaning', 'restaurant-kitchen-cleaning', '
     const te = $('#bk-total');
     if (te.textContent !== tot) { te.textContent = tot; te.classList.remove('bump'); void te.offsetWidth; te.classList.add('bump'); }
     $('#bk-travel').textContent = travelFee() ? `Travel fee: +${money(travelFee())}` : '';
+    const travelStatus = document.getElementById('public-travel-status');
+    if (travelStatus) travelStatus.textContent = !st.c.city.trim() ? 'Enter the city to calculate travel.' : travelFee() ? `Travel fee: +${money(travelFee())}` : 'No travel fee for this city.';
     $('#bk-bathrooms').textContent = bathroomFee() > 0 ? `Bathrooms: +${money(bathroomFee())}${isQuote() ? ' in quote' : ''}` : '';
     $('#bk-was').textContent = !isQuote() && t.total !== t.sub ? money(t.sub) : '';
     const nx = $('#bk-next') as HTMLButtonElement;
     nx.disabled = !canNext();
     nx.textContent = st.step === 'review' ? (st.sending ? (st.progress || 'Sending…') : isQuote() ? 'Send quote request' : 'Confirm booking') : 'Continue';
+  }
+
+  function attachPublicFields() {
+    const input = (name: string) => document.getElementById('c-' + name) as HTMLInputElement;
+    if (st.step === 'contact') {
+      attachEmailShortcuts(input('email'), $('#public-email-domains'), $('#public-email-typo'), $('#e-email'));
+    }
+    if (st.step !== 'address') return;
+    for (const [name, limit] of Object.entries({ address: 300, city: 120, postal_code: 20 })) input(name).maxLength = limit;
+    const changed = () => {
+      for (const name of ['address', 'city', 'postal_code', 'unit'] as const) st.c[name] = input(name).value;
+      refreshBottom(); requestAnimationFrame(fit);
+    };
+    attachAddressAutocomplete({ input: input('address'), city: input('city'), postal: input('postal_code'), unit: input('unit'), container: $('#public-address-suggestions'), status: $('#public-address-status'), changed });
+    input('address').setAttribute('aria-describedby', 'e-address public-address-status');
   }
 
   function go(step: Step) {
@@ -690,7 +741,10 @@ const COMMERCIAL_DIVS = ['commercial-cleaning', 'restaurant-kitchen-cleaning', '
     st.placeId = p?.id ?? '';
     st.c.city = p?.home?.city ?? [...D.noFeeCities, ...D.otherCities].find((city) => p?.address.endsWith(', ' + city)) ?? '';
     const address = p?.address ?? '';
-    st.c.address = st.c.city && address.endsWith(', ' + st.c.city) ? address.slice(0, -(st.c.city.length + 2)) : address; st.c.access = p?.access ?? '';
+    const unitMatch = address.match(/^#(.{1,20}?)\s+[–-]\s+(.+)$/);
+    st.c.unit = unitMatch?.[1] ?? ''; st.c.postal_code = '';
+    const street = unitMatch?.[2] ?? address;
+    st.c.address = st.c.city && street.endsWith(', ' + st.c.city) ? street.slice(0, -(st.c.city.length + 2)) : street; st.c.access = p?.access ?? '';
     if (p?.business) st.c.business = p.business;
     if (p && isAirbnb()) {
       st.c.propertyNickname = p.label;
@@ -705,6 +759,7 @@ const COMMERCIAL_DIVS = ['commercial-cleaning', 'restaurant-kitchen-cleaning', '
 
   $('#bk-view').addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest('button') as HTMLButtonElement | null; if (!b || b.disabled) return;
+    if (b.closest('.bk-email-domains,.bk-email-typo')) return;
     const ds = b.dataset;
     if (ds.seg || ds.div || ds.sub) { availabilityError = ''; availabilityConflict = false; st.time = ''; }
     if (ds.retryAvailability !== undefined) { availabilityError = ''; loadedMonths.delete(availabilityKey()); render(); return; }
@@ -741,7 +796,7 @@ const COMMERCIAL_DIVS = ['commercial-cleaning', 'restaurant-kitchen-cleaning', '
   $('#bk-view').addEventListener('input', (e) => {
     const el = e.target as HTMLInputElement; const k = el.id.replace('c-', '');
     if (k in st.c) (st.c as any)[k] = el.value;
-    if (k === 'city') { render(); $('#c-city')?.focus(); }
+    refreshBottom(); requestAnimationFrame(fit);
   });
   $('#bk-view').addEventListener('change', (e) => {
     const el = e.target as HTMLInputElement; if (el.id !== 'ph-input' || !el.files) return;
@@ -772,7 +827,7 @@ const COMMERCIAL_DIVS = ['commercial-cleaning', 'restaurant-kitchen-cleaning', '
     if (st.step === 'addons' && !checkItems()) return;
     const i = steps().indexOf(st.step as Step);
     if (st.step === 'city' && !checkFields(['city'])) return;
-    if ((st.step === 'contact' || st.step === 'address') && !checkFields(st.step === 'contact' ? contactKeys() : ['address'])) return;
+    if ((st.step === 'contact' || st.step === 'address') && !checkFields(st.step === 'contact' ? contactKeys() : ['address', 'city', 'unit'])) return;
     if (recurringBlocked()) { go('city'); return; }
     if (st.step === 'review') submit(); else go(steps()[i + 1]);
   });
@@ -813,8 +868,8 @@ const COMMERCIAL_DIVS = ['commercial-cleaning', 'restaurant-kitchen-cleaning', '
   }
 
   const contactKeys = () => ['name', 'phone', 'email', ...(isAirbnb() ? ['propertyNickname', 'checkoutTime', 'checkinTime', 'entryMethod', 'entryInstructions'] : []), ...(isStrata() ? ['floors', 'sitePhone'] : [])];
-  const MSG: Record<string, string> = { business: 'Enter the business name.', name: 'Enter your name.', phone: 'Enter a 10-digit mobile number.', email: 'Enter an email like name@example.com.', propertyNickname: 'Enter a property nickname.', checkoutTime: 'Enter the guest checkout time.', checkinTime: 'Enter a valid check-in time.', entryMethod: 'Choose an entry method.', entryInstructions: 'Enter entry instructions.', floors: 'Enter a whole number of floors above zero.', sitePhone: 'Enter a 10-digit on-site contact phone.', city: 'Choose your city.', address: 'Enter the address where we should come.' };
-  const badFields = (keys: string[]) => keys.filter((k) => k === 'propertyNickname' || k === 'entryInstructions' ? !(st.c as any)[k].trim() : k === 'checkoutTime' ? !/^([01]\d|2[0-3]):[0-5]\d$/.test(st.c.checkoutTime) : k === 'checkinTime' ? !!st.c.checkinTime && !/^([01]\d|2[0-3]):[0-5]\d$/.test(st.c.checkinTime) : k === 'entryMethod' ? !ENTRY_METHODS.includes(st.c.entryMethod) : k === 'floors' ? !/^\d+$/.test(st.c.floors) || Number(st.c.floors) < 1 : k === 'sitePhone' ? !!st.c.sitePhone.trim() && !normPhone(st.c.sitePhone) : k === 'city' ? ![...D.noFeeCities, ...D.otherCities].includes(st.c.city) : k === 'business' ? !st.c.business.trim() : k === 'name' ? !st.c.name.trim() : k === 'phone' ? !normPhone(st.c.phone) : k === 'email' ? !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(st.c.email.trim()) : !st.c.address.trim());
+  const MSG: Record<string, string> = { business: 'Enter the business name.', name: 'Enter your name.', phone: 'Enter a 10-digit mobile number.', email: 'Enter an email like name@example.com.', propertyNickname: 'Enter a property nickname.', checkoutTime: 'Enter the guest checkout time.', checkinTime: 'Enter a valid check-in time.', entryMethod: 'Choose an entry method.', entryInstructions: 'Enter entry instructions.', floors: 'Enter a whole number of floors above zero.', sitePhone: 'Enter a 10-digit on-site contact phone.', city: 'Enter the city.', unit: 'Unit / Suite must be 20 characters or fewer.', address: 'Enter the address where we should come.' };
+  const badFields = (keys: string[]) => keys.filter((k) => k === 'propertyNickname' || k === 'entryInstructions' ? !(st.c as any)[k].trim() : k === 'checkoutTime' ? !/^([01]\d|2[0-3]):[0-5]\d$/.test(st.c.checkoutTime) : k === 'checkinTime' ? !!st.c.checkinTime && !/^([01]\d|2[0-3]):[0-5]\d$/.test(st.c.checkinTime) : k === 'entryMethod' ? !ENTRY_METHODS.includes(st.c.entryMethod) : k === 'floors' ? !/^\d+$/.test(st.c.floors) || Number(st.c.floors) < 1 : k === 'sitePhone' ? !!st.c.sitePhone.trim() && !normPhone(st.c.sitePhone) : k === 'unit' ? st.c.unit.trim().length > 20 : k === 'city' ? !st.c.city.trim() : k === 'business' ? !st.c.business.trim() : k === 'name' ? !st.c.name.trim() : k === 'phone' ? !normPhone(st.c.phone) : k === 'email' ? !validEmail(st.c.email) : !st.c.address.trim());
   function checkFields(keys: string[]) {
     const bad = badFields(keys);
     keys.forEach((k) => {
@@ -834,7 +889,7 @@ const COMMERCIAL_DIVS = ['commercial-cleaning', 'restaurant-kitchen-cleaning', '
     // fields live on earlier screens: send the customer back to the first one that needs fixing
     if (badFields(contactKeys()).length) { go('contact'); checkFields(contactKeys()); return; }
     if (badFields(['city']).length) { go('city'); checkFields(['city']); return; }
-    if (badFields(['address']).length) { go('address'); checkFields(['address']); return; }
+    if (badFields(['address', 'city', 'unit']).length) { go('address'); checkFields(['address', 'city', 'unit']); return; }
 
     const d = div(), s = sub()!, tr = tier()!, f = freq(), t = totals(), quote = isQuote();
     const items = [
@@ -850,7 +905,7 @@ const COMMERCIAL_DIVS = ['commercial-cleaning', 'restaurant-kitchen-cleaning', '
         kind: quote ? 'quote' : 'booking', segment: segment(),
         name: c.name.trim(), email: c.email.trim(), phone,
         business: needBusiness() ? c.business.trim() : undefined,
-        address: c.address.trim() + ', ' + c.city, access: isAirbnb() ? `${c.entryMethod}: ${c.entryInstructions.trim()}` : c.access.trim() || undefined,
+        address: c.address.trim(), city: c.city.trim(), postal_code: c.postal_code.trim().toUpperCase(), unit: c.unit.trim() || undefined, access: isAirbnb() ? `${c.entryMethod}: ${c.entryInstructions.trim()}` : c.access.trim() || undefined,
         propertyNickname: isAirbnb() ? c.propertyNickname.trim() : undefined,
         date: st.date, time: st.time,
         div: d.id, sub: s.slug, tier: tr.id, service: s.name,

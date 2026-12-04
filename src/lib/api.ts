@@ -1,3 +1,4 @@
+import { formatAddress } from '../../supabase/functions/_shared/address.ts';
 import { PUBLIC_SESSIONS, vancouverToday } from './public-sessions.ts';
 // ─────────────────────────────────────────────────────────────
 //  LIVO — browser data layer (bookings, quotes, photos, sign-in)
@@ -55,7 +56,7 @@ export type RequestPayload = {
   name: string; email: string; phone: string;
   business?: string;
   propertyNickname?: string;
-  address: string; access?: string;
+  address: string; city?: string; postal_code?: string; unit?: string; access?: string;
   date: string; time: string;
   div: string; sub: string; tier: string; service: string;
   items: { svcName: string; group: string; size: string; freq: string; price: number }[];
@@ -140,9 +141,10 @@ export async function sendRequest(p: RequestPayload, photos: File[], onProgress?
 function saveDemo(p: RequestPayload, ref: string) {
   const acc = store.get<Profile>(DEMO_KEY) ?? { customer: { name: '', phone: '', email: '' }, places: [], history: [] };
   acc.customer = { name: p.name, phone: p.phone, email: p.email, company: p.business || acc.customer.company };
-  let place = acc.places.find((x) => x.id === p.placeId) ?? acc.places.find((x) => x.address.toLowerCase() === p.address.toLowerCase());
+  const fullAddress = formatAddress(p);
+  let place = acc.places.find((x) => x.id === p.placeId) ?? acc.places.find((x) => x.address.toLowerCase() === fullAddress.toLowerCase());
   if (!place) {
-    place = { id: rid().slice(0, 10), label: p.propertyNickname?.trim().slice(0, 60) || p.business || (p.segment === 'commercial' ? 'Business' : acc.places.length ? `Home ${acc.places.length + 1}` : 'Home'), address: p.address, segment: p.segment, business: p.business, access: p.access };
+    place = { id: rid().slice(0, 10), label: p.propertyNickname?.trim().slice(0, 60) || p.business || (p.segment === 'commercial' ? 'Business' : acc.places.length ? `Home ${acc.places.length + 1}` : 'Home'), address: fullAddress, segment: p.segment, business: p.business, access: p.access };
     acc.places.push(place);
   } else if (p.access) place.access = p.access;
   if (p.propertyNickname) place.label = p.propertyNickname.trim().slice(0, 60);
