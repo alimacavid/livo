@@ -95,10 +95,10 @@ export function renderNewBooking(
     let selectedAvailable=false;
     for(const option of options){
       const session=mappedSession(option.id);
-      const state=roster && service && date && session?bookingSessionState(roster,jobs,date,service.id,session):{available:false,label:''};
+      const state:{available:boolean;label:string;note?:string}=roster && service && date && session?bookingSessionState(roster,jobs,date,service.id,session):{available:false,label:''};
       const button=document.createElement('button');button.type='button';button.dataset.bookingSession=option.id;
       button.disabled=!state.available;button.setAttribute('aria-pressed',String(field("visit_time").value===option.id));
-      const name=document.createElement('span');name.textContent=option.id;const detail=document.createElement('small');detail.textContent=option.sub+(state.label?' · '+state.label:'');button.append(name,detail);
+      const name=document.createElement('span');name.textContent=option.id;const detail=document.createElement('small');detail.textContent=option.sub+(state.label?' · '+state.label:'');button.append(name,detail);if(state.note){const note=document.createElement('span');note.className='admin-lock-note';note.textContent='Private note: '+state.note;button.append(note);}
       if(state.available && field("visit_time").value===option.id)selectedAvailable=true;
       button.onclick=()=>{field("visit_time").value=option.id;refreshSessions();};container.append(button);
     }

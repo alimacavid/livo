@@ -1,3 +1,4 @@
+import {lockScopeServices} from "./lock-scope";
 import { db, demo, guard, load, updateBooking } from "./data";
 import { DEFAULT_NEEDS, DEFAULT_SKILLS, ROSTER_SERVICES } from "./roster-catalog";
 import {
@@ -593,4 +594,18 @@ export async function setPersonActive(personId: string, active: boolean) {
   person.active=active;const data=await load();validateDemo(state,data.bookings);saveDemo(state);
   const staff=data.staff.find(p=>p.id===personId);if(staff)staff.active=active;
   sessionStorage.setItem('livo-admin-demo',JSON.stringify(data));
+}
+
+export async function setScheduleLocks(dates:string[],sessions:Session[],blocked:boolean,note?:string,service:string|null=null) {
+ if(!dates.length || dates.length>7 || !sessions.length)throw new Error("Choose one day or week and at least one session.");
+ if(note && note.length>50000)throw new Error("Keep the private note under 50,000 characters.");
+ if(service?.startsWith("division:")){const services=lockScopeServices(service,ROSTER_SERVICES);if(!services.length)throw new Error("Choose a valid service group.");let saved=0;try{for(const id of services){await setScheduleLocks(dates,sessions,blocked,note,id);saved++;}}catch(error){throw new Error(saved+" service(s) updated. "+(error as Error).message);}return;}
+ if(!demo && service) {
+  try {return await rpc("admin_set_service_session_blocks",{p_dates:dates,p_sessions:sessions,p_service:service,p_blocked:blocked,p_note:note??null});}
+  catch(error){const message=(error as Error).message;if(/schema cache|could not find.*function|does not exist/i.test(message))throw new Error("Service-only locking needs the new session-lock migration reviewed and applied by Claude. No service lock was saved.");throw error;}
+ }
+ if(!service){let saved=0;try{for(const date of dates){await setBlocks(date,null,sessions,blocked,note);saved++;}}catch(error){throw new Error(saved+" day(s) updated. "+(error as Error).message);}return;}
+ const state=await loadRoster(),scope="service:"+service;
+ for(const date of dates)for(const session of sessions){const previous=state.blocks.find(b=>b.date===date && b.scope===scope && b.session===session);state.blocks=state.blocks.filter(b=>b.date!==date || b.scope!==scope || b.session!==session);state.blocks.push({date,scope,team_id:null,service_id:service,session,blocked,internal_note:note??previous?.internal_note??""});}
+ saveDemo(state);
 }

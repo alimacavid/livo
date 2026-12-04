@@ -2716,3 +2716,24 @@ a.service-missing-tag:hover,a.service-missing-tag:focus-visible { outline:2px so
  .month-day { min-height:150px; }
  .roster-date { flex-wrap:wrap; }
 }
+.week-lock-cell { display:block; width:100%; min-height:84px; padding:10px; background:transparent; border:0; border-radius:0; text-align:left; color:#4e4160; }
+.week-lock-cell:focus-visible,.day-lock-name:focus-visible { outline:2px solid var(--purple); outline-offset:-2px; }
+.lock-cell-hint { display:block; margin-top:7px; font-size:11px; color:#6f5b84; }
+.day-lock-name { background:transparent; border:0; padding:6px 0; text-align:left; min-height:44px; color:var(--purple); font-weight:500; }
+.scoped-lock { padding:8px; margin:5px; border:1px solid #d4cbdc; border-radius:8px; background:#f1edf6; color:#554860; font-size:11px; line-height:1.5; overflow-wrap:anywhere; }
+.scoped-lock strong { display:block; font-weight:500; }
+.scoped-lock .icon { width:14px; height:14px; vertical-align:middle; margin-right:3px; }
+.scoped-lock button { margin-top:5px; min-height:44px; font-size:12px; padding:6px 10px; }
+.private-lock-note { margin:5px 0; white-space:pre-wrap; overflow-wrap:anywhere; font-size:11px; color:#5d5067; }
+.lock-week-range { font-size:12px; color:#6d6279; }
+.month-day .month-session { width:100%; border:0; text-align:left; cursor:pointer; min-height:44px; }
+.month-day .scoped-lock { margin:4px 0; }
+.month-day .scoped-lock button { width:100%; }
+#new-booking-form .booking-sessions .admin-lock-note { font-size:11px; font-weight:400; line-height:1.5; margin-top:6px; overflow-wrap:anywhere; white-space:pre-wrap; }
+@media(max-width:480px) {
+ .week-lock-cell { padding:6px; }
+ .scoped-lock { padding:5px; margin:3px; font-size:10px; }
+ .scoped-lock button { padding:5px; width:100%; min-height:44px; }
+ #new-booking-form .booking-sessions button:has(.admin-lock-note) { flex-wrap:wrap; }
+ #new-booking-form .booking-sessions .admin-lock-note { width:100%; text-align:left; }
+}
