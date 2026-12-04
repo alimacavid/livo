@@ -2757,3 +2757,67 @@ a.service-missing-tag:hover,a.service-missing-tag:focus-visible { outline:2px so
 button:disabled.day-lock-name,button:disabled.week-lock-cell,button:disabled.month-session { cursor:not-allowed; color:#817989; opacity:.7; }
 @media(max-width:480px) { .bulk-service-grid { grid-template-columns:minmax(0,1fr); }.bulk-presets button { flex:1 1 40%; }.bulk-date-row { gap:10px; } }
 .bulk-checkboxes input,.bulk-service-group input,.bulk-all-services input { accent-color:var(--purple); }
+
+.booking-sort,
+.bulk-bookings {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 16px 0;
+}
+.booking-sort button,
+.bulk-bookings button {
+  min-height: 44px;
+}
+.booking-sort [aria-pressed="true"] {
+  background: #683ca1;
+  color: white;
+}
+.bulk-bookings {
+  padding: 12px;
+  background: white;
+  border: 1px solid #ded9e8;
+  border-radius: 12px;
+}
+.bulk-bookings label,
+.booking-selection {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 44px;
+  min-height: 44px;
+  cursor: pointer;
+}
+.bulk-bookings input,
+.booking-selection input {
+  width: 20px;
+  height: 20px;
+  accent-color: #683ca1;
+  flex: none;
+}
+.booking-selection {
+  flex: none;
+}
+.archive-search {display:block;margin:16px 0;max-width:540px;font-weight:500}
+.archive-search input {display:block;width:100%;margin-top:8px}
+.archive-search[hidden],#export-archive[hidden] {display:none}
+.booking-more {position:relative}
+.booking-more summary {cursor:pointer;min-height:44px;display:flex;align-items:center;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:white;list-style:none}
+.booking-more[open] > div,.bulk-bookings .booking-more[open] > button {position:absolute;right:0;top:100%;z-index:20;min-width:210px;background:white;padding:12px;border:1px solid var(--line);border-radius:10px;box-shadow:0 5px 18px #25133320}
+.job-menu > button {min-height:44px;padding:8px 12px;width:100%;margin-bottom:6px}
+@media(min-width:1201px) {
+ .job-table:has([data-archive-booking], [data-restore-booking]) .jobs-header,
+ .job-table:has([data-archive-booking], [data-restore-booking]) .job {
+  grid-template-columns:28px minmax(0,1.2fr) minmax(0,1fr) 80px minmax(0,1fr) 80px 85px 82px;gap:12px;
+ }
+}
+@media(max-width:1200px) {
+ .job .job-menu:has(> button) {position:static;grid-column:1/-1;grid-row:5;display:flex;gap:12px;justify-content:flex-end;align-items:center}
+ .job-menu > button {width:auto;margin:0}
+ .job-menu summary {min-height:44px;min-width:44px}
+}
+
+.admin-title-line {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.preview-tag {font-size:12px;font-weight:500;line-height:1.4;color:#635f69;background:#eeedf1;border-radius:5px;padding:3px 7px}
+.preview-tag[hidden] {display:none}

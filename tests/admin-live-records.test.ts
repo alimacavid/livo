@@ -38,7 +38,7 @@ test("exact nullable REST record keeps Morning, unknown payment, null crew and d
   assert(bookingMatchesTab(row, "past", "2026-11-30"));
   assert.equal(lateMinutes(row, new Date("2026-11-29T19:00:00Z")) >= 0, true);
 });
-test("all 32 full-shape records survive display adaptation; Past 31 and Cancelled 1", () => {
+test("all 32 full-shape records survive display adaptation; Past 32 (all statuses) and Cancelled 1", () => {
   const rows: Booking[] = Array.from({ length: 32 }, (_, i) => ({
     ...raw,
     id: `11111111-1111-4111-8111-${String(i + 1).padStart(12, "0")}`,
@@ -62,7 +62,7 @@ test("all 32 full-shape records survive display adaptation; Past 31 and Cancelle
   assert.equal(new Set(display.map((row) => row.id)).size, 32);
   assert.equal(
     rows.filter((row) => bookingMatchesTab(row, "past", "2026-11-30")).length,
-    31,
+    32,
   );
   assert.equal(
     rows.filter((row) => bookingMatchesTab(row, "cancelled", "2026-11-30"))

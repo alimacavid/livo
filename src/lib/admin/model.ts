@@ -44,6 +44,7 @@ export type Staff = {
   active: boolean;
 };
 export type Booking = {
+  archived_at?: string | null;
   id: string;
   created_at: string;
   customer_id?: string | null;
@@ -200,14 +201,16 @@ export function bookingMatchesTab(
   tab: string,
   today: string,
 ) {
+  if (tab === "archive") return !!booking.archived_at;
+  if (booking.archived_at) return false;
   if (tab === "all") return true;
   if (tab === "cancelled") return booking.status === "cancelled";
   if (tab === "quotes") return booking.kind === "quote";
-  if (booking.kind !== "booking" || booking.status === "cancelled")
+  if (booking.kind !== "booking")
     return false;
   return tab === "past"
     ? booking.visit_date < today
-    : booking.visit_date >= today;
+    : booking.status !== "cancelled" && booking.visit_date >= today;
 }
 // Arrival windows come from the site's service catalogue. Unknown windows need an agreed time.
 const END_MINUTES: Record<string, number> = {
@@ -315,6 +318,7 @@ export function priceBreakdown(b: Booking) {
   };
 }
 export function dashboard(bookings: Booking[], now = new Date()) {
+  bookings = bookings.filter(b => !b.archived_at);
   const today = localParts(now).date;
   const jobs = bookings.filter(
     (b) =>
@@ -358,7 +362,7 @@ export function customerRows(data: Data) {
       id?: string;
     }
   >();
-  for (const b of [...data.bookings].reverse())
+  for (const b of data.bookings.filter(b => !b.archived_at).reverse())
     rows.set(phone(b.customer_phone), {
       phone: phone(b.customer_phone),
       name: b.customer_name,
@@ -378,7 +382,7 @@ export function customerRows(data: Data) {
 }
 export function history(data: Data, p: string, id?: string) {
   return data.bookings.filter(
-    (b) => (id && b.customer_id === id) || phone(b.customer_phone) === p,
+    (b) => !b.archived_at && ((id && b.customer_id === id) || phone(b.customer_phone) === p),
   );
 }
 export function isAdmin(

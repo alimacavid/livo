@@ -35,7 +35,7 @@ test("verified database shape: 31 pending past bookings and 1 cancelled", () => 
   const today = localParts(new Date("2026-11-30T20:00:00Z")).date;
   assert.equal(
     rows.filter((b) => bookingMatchesTab(b, "past", today)).length,
-    31,
+    32,
   );
   assert.equal(
     rows.filter((b) => bookingMatchesTab(b, "cancelled", today)).length,
@@ -77,7 +77,7 @@ test("past/upcoming depend on calendar date, never completion status", () => {
     );
   }
   assert(
-    !bookingMatchesTab({ ...base, status: "cancelled" }, "past", "2026-11-30"),
+    bookingMatchesTab({ ...base, status: "cancelled" }, "past", "2026-11-30"),
   );
   assert(
     !bookingMatchesTab(

@@ -1,3 +1,5 @@
+import { removable } from "./booking-cleanup";
+import { localParts } from "./model";
 import { adminLoginPath } from "./auth-routing";
 import { createClient } from "@supabase/supabase-js";
 import { adminStorage } from "./session-storage";
@@ -33,7 +35,11 @@ export async function guard() {
   if (demo) return true;
   const { data, error } = await db.auth.getUser();
   if (error || !isAdmin(data.user)) {
-    location.replace(!data.user || error ? adminLoginPath(location.pathname + location.search) : "/");
+    location.replace(
+      !data.user || error
+        ? adminLoginPath(location.pathname + location.search)
+        : "/",
+    );
     return false;
   }
   return true;
@@ -81,9 +87,11 @@ function saveDemo() {
   sessionStorage.setItem("livo-admin-demo", JSON.stringify(memory));
 }
 export async function crewText(body: Record<string, unknown>) {
-  if (demo) throw new Error('Fixture mode uses a local preview only.');
-  if (!(await guard())) throw new Error('Admin session required.');
-  const { data, error } = await db.functions.invoke('admin-crew-text', { body });
+  if (demo) throw new Error("Fixture mode uses a local preview only.");
+  if (!(await guard())) throw new Error("Admin session required.");
+  const { data, error } = await db.functions.invoke("admin-crew-text", {
+    body,
+  });
   if (error) {
     const payload = await error.context?.json?.().catch(() => null);
     throw new Error(payload?.error || error.message);
@@ -134,27 +142,49 @@ export async function saveDetails(detail: Detail) {
 }
 
 export async function deleteBooking(id: string) {
+  await removeBookings([id], false);
+}
+// Explicit IDs and eligibility filters are mandatory. No notification function is called.
+export async function removeBookings(ids: string[], pastOnly = true) {
+  if (!ids.length || ids.some((id) => !id?.trim()))
+    throw new Error("Select a booking to remove.");
+  const unique = [...new Set(ids)],
+    today = localParts().date;
   if (demo) {
-    const b = memory!.bookings.find((b) => b.id === id);
-    if (!b || b.status !== "cancelled")
-      throw new Error("Only cancelled bookings can be deleted.");
-    memory!.bookings = memory!.bookings.filter((b) => b.id !== id);
+    const selected = unique.map((id) =>
+      memory!.bookings.find((b) => b.id === id),
+    );
+    if (
+      selected.some(
+        (b) =>
+          !b ||
+          (pastOnly
+            ? !b.visit_date || b.visit_date >= today
+            : !removable(b, today)),
+      )
+    )
+      throw new Error(
+        "Only past or cancelled bookings can be removed. Refresh and try again.",
+      );
+    memory!.bookings = memory!.bookings.filter((b) => !unique.includes(b.id));
     saveDemo();
     return;
   }
   if (!(await guard())) throw new Error("Admin session required.");
-  const { data, error } = await db
-    .from("bookings")
-    .delete()
-    .eq("id", id)
-    .eq("status", "cancelled")
-    .select("id")
-    .single();
-  if (error || !data)
-    throw new Error(
-      "Booking was not deleted. It must still be cancelled and the reviewed admin DELETE policy must be applied. " +
-        (error?.message || "No row was deleted."),
-    );
+  let removed = 0;
+  for (let start = 0; start < unique.length; start += 100) {
+    const batch = unique.slice(start, start + 100);
+    let query = db.from("bookings").delete().in("id", batch);
+    query = pastOnly
+      ? query.lt("visit_date", today)
+      : query.or(`status.eq.cancelled,visit_date.lt.${today}`);
+    const { data, error } = await query.select("id");
+    removed += data?.length || 0;
+    if (error || data?.length !== batch.length)
+      throw new Error(
+        `${removed} removed. Some bookings could not be removed. Refresh before retrying; they may have changed or the reviewed DELETE policy may need applying. ${error?.message || ""}`,
+      );
+  }
 }
 
 export async function createBooking(
@@ -197,4 +227,27 @@ export async function createBooking(
   if (error || !data)
     throw new Error(error?.message || "No booking was created.");
   return data.id;
+}
+
+// Archive/restore never cancels a booking or invokes email/SMS functions.
+export async function archiveBookings(ids: string[], archived: boolean) {
+  if (!ids.length || ids.some(id => !id?.trim())) throw new Error("Select a booking.");
+  const unique = [...new Set(ids)], today = localParts().date;
+  const timestamp = archived ? new Date().toISOString() : null;
+  if (demo) {
+    const selected = unique.map(id => memory!.bookings.find(b => b.id === id));
+    if (selected.some(b => !b || (archived ? !!b.archived_at || !removable(b, today) : !b.archived_at)))
+      throw new Error("Only past or cancelled bookings can be archived. Refresh and try again.");
+    selected.forEach(b => b!.archived_at = timestamp); saveDemo(); return;
+  }
+  if (!(await guard())) throw new Error("Admin session required.");
+  let changed = 0;
+  for (let start = 0; start < unique.length; start += 100) {
+    let query = db.from("bookings").update({archived_at: timestamp}).in("id", unique.slice(start, start + 100));
+    query = archived ? query.is("archived_at", null).or(`status.eq.cancelled,visit_date.lt.${today}`)
+      : query.not("archived_at", "is", null);
+    const {data, error} = await query.select("id"); changed += data?.length || 0;
+    if (error || data?.length !== Math.min(100, unique.length - start))
+      throw new Error(`${changed} ${archived ? "archived" : "restored"}. Some bookings could not be updated. Refresh before retrying. ${error?.message || "The booking changed or the archive migration needs applying."}`);
+  }
 }

@@ -1,0 +1,26 @@
+const fs=require('node:fs'),assert=require('node:assert/strict');
+(async()=>{
+const {PGlite}=await import(process.env.LIVO_PGLITE_MODULE),db=new PGlite();
+await db.exec(`create role authenticated;create role anon;create schema auth;create schema private;
+create function auth.jwt() returns jsonb language sql stable as $$ select current_setting('request.jwt.claims',true)::jsonb $$;
+create table bookings(id integer primary key,status text,visit_date date,team_id uuid,session text,visit_time text,scheduled_start_at timestamptz,admin_service_id text,session_length integer default 1,division text,sub_service text,items jsonb,kind text,crew_lead_id uuid);
+create function private.enforce_team_assignment() returns trigger language plpgsql as $$ begin new.session_length:=coalesce(new.session_length,1)+1;return new;end $$;
+create trigger enforce_team_assignment before insert or update on bookings for each row execute function private.enforce_team_assignment();
+insert into bookings(id,status,visit_date) values (1,'pending',current_date-2),(2,'cancelled',current_date+5),(3,'confirmed',current_date+5);
+update bookings set session_length=1;`);
+await db.exec(fs.readFileSync('supabase/migrations/20261204173210_admin_booking_archive.sql','utf8'));
+await db.exec(`grant all on bookings to authenticated; grant usage on schema auth to authenticated; grant execute on function auth.jwt() to authenticated; set role authenticated; set request.jwt.claims='{"app_metadata":{"role":"admin"}}'`);
+const before=(await db.query('select session_length from bookings where id=1')).rows[0].session_length;
+await db.exec('update bookings set archived_at=now() where id in (1,2)');
+assert.equal((await db.query('select session_length from bookings where id=1')).rows[0].session_length,before);
+assert.equal((await db.query('select id from bookings where archived_at is not null')).rows.length,2);
+await assert.rejects(db.exec('update bookings set archived_at=now() where id=3'),/Only past or cancelled/);
+await db.exec('update bookings set archived_at=null where id=1');
+assert.equal((await db.query('select archived_at from bookings where id=1')).rows[0].archived_at,null);
+await db.exec(`set request.jwt.claims='{"app_metadata":{"role":"crew"},"user_metadata":{"role":"admin"}}'`);
+await assert.rejects(db.exec('update bookings set archived_at=now() where id=1'),/Admin session/);
+await assert.rejects(db.exec('update bookings set archived_at=null where id=2'),/Admin session/);
+await assert.rejects(db.exec("insert into bookings(id,status,visit_date,archived_at) values(4,'pending',current_date-2,now())"),/Admin session/);
+await db.exec("insert into bookings(id,status,visit_date) values(5,'pending',current_date+5)");
+await db.close();console.log('PASS isolated archive SQL: column/trigger, past or cancelled eligibility, restore, no historical assignment recalculation, non-admin/metadata spoof denied, ordinary insert preserved');
+})().catch(e=>{console.error(e);process.exit(1)});
