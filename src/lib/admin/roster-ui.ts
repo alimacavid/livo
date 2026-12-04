@@ -1,3 +1,6 @@
+import {attachSmartSearch} from "./smart-search";
+import {searchItems} from "./search-model";
+import {cacheSearchPeople} from "./search-data";
 import {bulkLockPlan,lockPreset,addLockMonths,lockDatePast} from "./bulk-lock";
 import {lockScopeServices,lockScopeIncludes} from "./lock-scope";
 import {icon} from "./icons";
@@ -139,6 +142,7 @@ function fail(e: unknown) {
   feedback().className = "error";
   feedback().textContent = (e as Error).message;
 }
+let peopleQuery = "";
 let peopleFilter = "all",
   chosenDate = new URLSearchParams(location.search).get("date") ||
     localParts().date;
@@ -190,6 +194,9 @@ export async function renderPeople() {
         off: state.people.filter((p) => !p.active).length,
       };
     skillCatalog = state.skills || [];
+    const peopleItems=cacheSearchPeople(state.people,skillCatalog);
+    const requestedPerson=new URLSearchParams(location.search).get("person");
+    if(requestedPerson && !peopleQuery)peopleQuery=state.people.find(p=>p.id===requestedPerson)?.name||"";
     const shown = state.people.filter((p) =>
       peopleFilter === "all" ||
       (peopleFilter === "active" ? p.active : !p.active)
@@ -203,7 +210,7 @@ export async function renderPeople() {
             key === "all" ? "All" : key === "active" ? "Active" : "Off"
           } ${count}</button>`
         ).join("")
-      }</div><button id="skill-settings">Skill settings</button><button class="new-booking" id="add-person">+ Add person</button></div><div class="people-grid">${
+      }</div><button id="skill-settings">Skill settings</button><button class="new-booking" id="add-person">+ Add person</button></div><label class="field people-search-field">Search people<input id="people-search" type="search" placeholder="Name, phone or skill" value="${esc(peopleQuery)}"/></label><p id="people-search-count" class="muted" role="status"></p><div class="people-grid">${
         shown.map((p) =>
           `<article class="person-card ${
             p.active ? "" : "person-off"
@@ -231,6 +238,15 @@ export async function renderPeople() {
           }</span></button></footer></article>`
         ).join("") || '<p class="empty">No people in this filter.</p>'
       }</div><p class="roster-help">A team can take a service when at least one active member has that skill.</p>`;
+    const peopleSearch=document.getElementById("people-search") as HTMLInputElement;
+    const applySearch=(query:string)=>{
+      peopleQuery=query;
+      const matches=searchItems(peopleItems,query.length>=2?query:"");
+      let visible=0;root().querySelectorAll<HTMLElement>("[data-person-card]").forEach(card=>{card.hidden=!matches.some(item=>item.id===card.dataset.personCard);if(!card.hidden)visible++;});
+      document.getElementById("people-search-count")!.textContent=visible+" matching people";
+    };
+    attachSmartSearch(peopleSearch,{label:"People",items:()=>peopleItems.filter(item=>shown.some(p=>p.id===item.id)),onQuery:applySearch,onSelect:item=>{peopleSearch.value=item.label;applySearch(item.label);root().querySelector<HTMLElement>(`[data-person-card="${CSS.escape(item.id)}"]`)?.scrollIntoView({block:"nearest"});},onSeeAll:()=>document.querySelector(".people-grid")?.scrollIntoView({block:"start"})});
+    applySearch(peopleQuery);
     root().querySelectorAll<HTMLButtonElement>("[data-people-filter]").forEach(
       (b) =>
         b.onclick = () => {

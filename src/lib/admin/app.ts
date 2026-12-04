@@ -1,3 +1,7 @@
+import {attachSmartSearch, appendHighlight, searchDetail} from "./smart-search";
+import {searchItems} from "./search-model";
+import {bookingSearchItem,customerSearchItems} from "./search-records";
+import {globalSearchItems} from "./search-data";
 import { removable, sortBookings, archiveCsv } from "./booking-cleanup";
 import { removeBookings, archiveBookings } from "./data";
 import { confirmRemoval } from "./confirm";
@@ -286,7 +290,7 @@ function bookingList() {
     .map((s) => `<option>${esc(s)}</option>`)
     .join(
       "",
-    )}</select></label><label>Payment<select id="payment"><option value="">All payments</option><option value="unpaid">Unpaid (all dates)</option><option value="paid">Paid</option><option value="unknown">Unknown</option></select></label></div><label class="archive-search" id="archive-search-label" hidden>Search archive<input id="archive-search" type="search" placeholder="Customer, service, date or address"/></label><button type="button" id="export-archive" hidden>Export CSV</button><div class="booking-sort" role="group" aria-label="Sort bookings"><button data-sort="newest">Newest first</button><button data-sort="oldest">Oldest first</button></div><div id="bulk-actions"></div><p id="result-count" class="muted" role="status"></p><div id="results"></div>`;
+    )}</select></label><label>Payment<select id="payment"><option value="">All payments</option><option value="unpaid">Unpaid (all dates)</option><option value="paid">Paid</option><option value="unknown">Unknown</option></select></label></div><label class="archive-search" id="archive-search-label">Search bookings<input id="archive-search" type="search" placeholder="Customer, service, date or address"/></label><button type="button" id="export-archive" hidden>Export CSV</button><div class="booking-sort" role="group" aria-label="Sort bookings"><button data-sort="newest">Newest first</button><button data-sort="oldest">Oldest first</button></div><div id="bulk-actions"></div><p id="result-count" class="muted" role="status"></p><div id="results"></div>`;
   const p = new URLSearchParams(location.search);
   let shortcutPayment = p.has("unpaid");
   if (shortcutPayment) {
@@ -316,8 +320,8 @@ function bookingList() {
       today = localParts().date;
     const rows = data.bookings.filter((b) => {
       const category = bookingMatchesTab(b, activeTab, today);
-      const search = activeTab === "archive" ? ($("archive-search") as HTMLInputElement).value.trim().toLowerCase() : "";
-      const matchesSearch = !search || [b.customer_name,b.customer_phone,b.customer_email,service(b),b.visit_date,formatAddress(b),b.status].join(" ").toLowerCase().includes(search);
+      const query = ($("archive-search") as HTMLInputElement).value.trim();
+      const matchesSearch = query.length < 2 || searchItems([bookingSearchItem(b)],query).length > 0;
       return (
         category && matchesSearch &&
         (!from || b.visit_date >= from) &&
@@ -334,7 +338,7 @@ function bookingList() {
       );
     });
     const sorted = sortBookings(rows, activeTab, sortOrder());
-    $("archive-search-label").hidden = activeTab !== "archive";
+    ($("archive-search-label").firstChild as Text).textContent = activeTab === "archive" ? "Search archive" : "Search bookings";
     $("export-archive").hidden = activeTab !== "archive";
     ($("export-archive") as HTMLButtonElement).disabled = !rows.length;
     $("export-archive").onclick = () => {
@@ -349,7 +353,7 @@ function bookingList() {
       );
     $("result-count").textContent =
       `${rows.length} results · ${data.bookings.filter(b => activeTab === "archive" ? !!b.archived_at : !b.archived_at).length} loaded${activeTab === "all" ? " · All dates and categories" : ""}`;
-    const filteredEmpty = !rows.length && !!(from || to || s || pay || (activeTab === "archive" && ($("archive-search") as HTMLInputElement).value));
+    const filteredEmpty = !rows.length && !!(from || to || s || pay || ($("archive-search") as HTMLInputElement).value);
     $("results").innerHTML = filteredEmpty
       ? '<div class="empty filter-empty"><p>No jobs match these filters</p><button type="button" id="clear-filters">Clear filters</button></div>'
       : jobs(sorted);
@@ -488,7 +492,9 @@ function bookingList() {
         filter();
       }),
   );
-  $("archive-search").addEventListener("input", filter);
+  const bookingSearch = $("archive-search") as HTMLInputElement;
+  const queryParam = new URLSearchParams(location.search).get("q"); if(queryParam)bookingSearch.value=queryParam;
+  attachSmartSearch(bookingSearch, {label:"Bookings",items:()=>data.bookings.filter(b=>bookingMatchesTab(b,activeTab,localParts().date)).map(bookingSearchItem),onQuery:filter,onSelect:item=>location.assign(adminHref(item.href!)),onSeeAll:()=>{$("results").scrollIntoView({block:"start"});}});
   filter();
 }
 function priceDetails(b: Booking) {
@@ -659,15 +665,11 @@ async function mutation(
 }
 function customers() {
   content.innerHTML =
-    '<div class="filters"><label>Search by name or phone<input id="search" type="search" placeholder="Name or phone number"/></label></div><p id="result-count" role="status" class="muted"></p><div id="results" class="stack"></div>';
+    '<div class="filters"><label>Search customers<input id="search" type="search" placeholder="Name, phone, email or address"/></label></div><p id="result-count" role="status" class="muted"></p><div id="results" class="stack"></div>';
   const filter = () => {
-    const q = ($("search") as HTMLInputElement).value.toLowerCase().trim(),
-      digits = q.replace(/\D/g, "");
-    const rows = customerRows(data).filter(
-      (c) =>
-        c.name?.toLowerCase().includes(q) ||
-        (digits ? c.phone.includes(digits) : c.phone.includes(q)),
-    );
+    const q = ($("search") as HTMLInputElement).value.trim();
+    const matches = searchItems(customerSearchItems(data),q.length>=2?q:"");
+    const rows = customerRows(data).filter(c=>matches.some(m=>m.id===c.phone));
     $("result-count").textContent = `${rows.length} customers`;
     $("results").innerHTML = rows.length
       ? rows
@@ -678,7 +680,7 @@ function customers() {
           .join("")
       : '<p class="empty">No customers match.</p>';
   };
-  $("search").addEventListener("input", filter);
+  attachSmartSearch($("search") as HTMLInputElement,{label:"Customers",items:()=>customerSearchItems(data),onQuery:filter,onSelect:item=>location.assign(adminHref(item.href!)),onSeeAll:()=>$("results").scrollIntoView({block:"start"})});
   filter();
 }
 function customerDetail() {
@@ -706,10 +708,27 @@ function customerDetail() {
     );
   };
 }
+async function renderSearchResults(){
+ content.innerHTML='<label class="field">Search all admin<input id="all-search" type="search"/></label><p id="all-search-count" role="status"></p><div id="all-search-results"></div>';
+ const input=$("all-search") as HTMLInputElement;input.value=new URLSearchParams(location.search).get("q")||"";
+ const items=await globalSearchItems(data);
+ const show=()=>{const query=input.value.trim(),matches=query.length>=2?searchItems(items,query):[];$("all-search-count").textContent=query.length>=2?`${matches.length} results`:"Type at least 2 characters.";$("all-search-results").replaceChildren();
+  for(const group of ["Customers","Bookings","People","Archived bookings"]){const groupItems=matches.filter(item=>(item.archived?"Archived bookings":item.group)===group);if(!groupItems.length)continue;const section=document.createElement("section");section.className="panel search-results-group";const title=document.createElement("h2");title.textContent=group;section.append(title);for(const item of groupItems){const link=document.createElement("a");link.className="smart-result-link"+(item.archived?" smart-archived":"");link.href=adminHref(item.href!);const label=document.createElement("div");appendHighlight(label,item.label,query);const detail=document.createElement("small");appendHighlight(detail,searchDetail(item,query),query);link.append(label,detail);section.append(link);}$("all-search-results").append(section);}
+ };
+ attachSmartSearch(input,{label:"All admin",items:()=>items,grouped:true,onQuery:show,onSelect:item=>location.assign(adminHref(item.href!)),onSeeAll:show});show();
+}
+function attachTopSearch(){
+ const input=$("admin-top-search") as HTMLInputElement,button=$("open-admin-search") as HTMLButtonElement;
+ input.disabled=false;button.disabled=false;
+ attachSmartSearch(input,{label:"All admin",items:()=>globalSearchItems(data),grouped:true,onSelect:item=>location.assign(adminHref(item.href!)),onSeeAll:query=>location.assign(adminHref('/admin/search?q='+encodeURIComponent(query)))});
+ button.onclick=()=>{const expanded=button.getAttribute("aria-expanded")!=="true";button.setAttribute("aria-expanded",String(expanded));document.querySelector(".admin-header")!.classList.toggle("search-open",expanded);if(expanded)input.focus();};
+ document.addEventListener("keydown",event=>{if(document.querySelector("dialog[open]")||event.key!=="/"||event.ctrlKey||event.metaKey||event.altKey||event.target instanceof Element&&event.target.closest("input,textarea,select,[contenteditable=true]"))return;event.preventDefault();document.querySelector(".admin-header")!.classList.add("search-open");button.setAttribute("aria-expanded","true");input.focus();});
+}
 function render() {
   (
     ({
       today,
+      search: () => {void renderSearchResults();},
       schedule: () => { void renderSchedule(); },
       people: () => { void renderPeople(); },
       team: () => { void renderPeople(); },
@@ -857,6 +876,7 @@ async function boot() {
       }
     });
   data = await load();
+  attachTopSearch();
   render();
   feedback.textContent = "";
   content.hidden = false;

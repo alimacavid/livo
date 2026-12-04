@@ -2821,3 +2821,30 @@ button:disabled.day-lock-name,button:disabled.week-lock-cell,button:disabled.mon
 .admin-title-line {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .preview-tag {font-size:12px;font-weight:500;line-height:1.4;color:#635f69;background:#eeedf1;border-radius:5px;padding:3px 7px}
 .preview-tag[hidden] {display:none}
+.smart-suggestions {position:fixed;z-index:2000;overflow:auto;background:white;border:1px solid #dcd6e5;border-radius:12px;box-shadow:0 8px 28px #2d1a4430;padding:6px;color:#332c3d}
+.smart-option {padding:12px;min-height:48px;border-radius:7px;cursor:pointer;line-height:1.45;overflow-wrap:anywhere}
+.smart-option:hover,.smart-option[aria-selected="true"] {background:#eee7f7;outline:2px solid #7140a6;outline-offset:-2px}
+.smart-option small,.smart-result-link small {display:block;font-size:12px;color:#67616e;margin-top:3px}
+.smart-result-title {font-weight:400;font-size:14px}
+.smart-suggestions strong,.smart-result-link strong {font-weight:700}
+.smart-group-title {font-size:11px;text-transform:uppercase;letter-spacing:.04em;font-weight:600;color:#6c6276;padding:9px 12px 3px}
+.smart-archived {background:#f4f3f5;color:#69636f}
+.smart-see-all {border-top:1px solid #e5dfeb;margin-top:4px;color:#66329b;font-weight:500}
+.smart-empty {padding:16px;color:#6b6274}
+.smart-result-link {display:block;padding:14px 0;color:inherit;text-decoration:none;border-bottom:1px solid #ede9f0}
+.search-results-group {margin-bottom:16px}
+.people-search-field {max-width:540px;margin:16px 0}
+.person-card[hidden] {display:none}
+.header-search input {width:100%}
+.header-search input:disabled {cursor:default}
+@media(max-width:900px) {
+ .admin-header.search-open .header-search {display:flex;position:relative;width:100%;margin-top:8px}
+ .admin-header.search-open .header-tools {display:contents}
+ .admin-header.search-open .header-search {grid-column:1/-1;grid-row:3}
+ .admin-header.search-open .mobile-search {grid-column:2;grid-row:1;justify-self:end;margin-right:54px}
+ .admin-header.search-open .bell {grid-column:2;grid-row:1;justify-self:end}
+}
+.smart-suggestions {display:flex;flex-direction:column;overflow:hidden}
+.smart-suggestions[hidden] {display:none}
+.smart-options {overflow:auto;min-height:0;flex:1}
+.smart-see-all {flex-shrink:0;background:white}
