@@ -25,7 +25,7 @@ const fs=require('node:fs'),assert=require('node:assert/strict');
  assert.equal((await call('select careers_create_draft($1,$2,$3,$4,$5) as value',[id,hash,profile,'pdf','jpg'])).value.person_id,app.person_id);
  await assert.rejects(call('select careers_complete_upload($1,$2)',[id,hash]));
  await db.query("insert into storage.objects values('careers-private',$1),('careers-private',$2)",[app.resume_path,app.photo_path]);await call('select careers_complete_upload($1,$2)',[id,hash]);
- const token='00000000-0000-4000-8000-000000000002';const claimed=(await call("select careers_claim_action($1,'approve',$2) as value",[id,token])).value;assert.ok(claimed.promotion_photo_path.startsWith(app.person_id+'/careers-'));
+ const token='00000000-0000-4000-8000-000000000002';const claimed=(await call("select careers_claim_action($1,'approve',$2) as value",[id,token])).value;assert.ok(claimed.promotion_photo_path.startsWith(app.person_id+'/careers-'));await assert.rejects(call("select careers_claim_action($1,'delete',$2,'rejected')",[id,token]),/being processed/);
  await call('select careers_finish_approval($1,$2,$3)',[id,token,claimed.promotion_photo_path]);assert.equal((await call('select active from people where id=$1',[app.person_id])).active,false);
  await assert.rejects(db.query('update people set active=true where id=$1',[app.person_id]),/training dates/);
  await db.exec('begin');await db.query("insert into person_skill_tags values($1,'house','2025-01-01')",[app.person_id]);await db.query('update people set active=true where id=$1',[app.person_id]);await db.exec('commit');

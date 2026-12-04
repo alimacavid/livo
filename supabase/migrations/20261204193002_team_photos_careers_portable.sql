@@ -138,6 +138,7 @@ begin
  end if;
  if p_action='delete' and (exists(select 1 from public.bookings where crew_lead_id=app.person_id) or exists(select 1 from public.daily_team_members where person_id=app.person_id)) then raise exception 'Applicant has work history; review before deletion'; end if;
  if p_action not in ('approve','delete') or (p_action='approve' and app.ready_at is null) then raise exception 'Application not ready'; end if;
+ if app.processing_action is not null and app.processing_action<>p_action and app.processing_at>now()-interval '15 minutes' then raise exception 'Application is being processed. Retry later';end if;
  if app.processing_token is distinct from p_token and app.processing_at>now()-interval '15 minutes' then raise exception 'Application is being processed. Retry later'; end if;
  if app.processing_action='delete' and p_action='approve' then raise exception 'Deletion already requested'; end if;
  update public.team_applications set processing_action=p_action,processing_token=p_token,processing_at=now(),promotion_photo_path=case when p_action='approve' and photo_path is not null then person_id::text||'/careers-'||id::text||'.'||split_part(photo_path,'.',2) else promotion_photo_path end,deletion_reason=case when p_action='delete' then coalesce(deletion_reason,p_reason) else deletion_reason end where id=p_id returning * into app;
