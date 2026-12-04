@@ -7,7 +7,7 @@ const base=process.env.ADMIN_BASE||'http://127.0.0.1:4342';
 for(const width of [1280,390]) {
  const c=await browser.newContext({viewport:{width,height:900}});
  await c.route('https://**/*',r=>new URL(r.request().url()).origin===new URL(base).origin?r.continue():r.abort());
- await c.addInitScript(()=>{if(sessionStorage.getItem('b1-fixture'))return;
+ await c.addInitScript(()=>{if(window!==window.top||!/^https?:$/.test(location.protocol))return;if(sessionStorage.getItem('b1-fixture'))return;
  sessionStorage.setItem('livo-admin-demo',JSON.stringify({bookings:[],staff:[],customers:[],places:[],details:[]}));
  sessionStorage.setItem('livo-admin-roster-v2',JSON.stringify({people:[],teams:[],daily:[],members:[],blocks:[],service_lengths:{}}));
  sessionStorage.setItem('b1-fixture','1');});
@@ -33,5 +33,6 @@ for(const width of [1280,390]) {
  await resume();await p.waitForFunction(()=>!document.querySelector('[data-time=Morning]').disabled);
  assert.deepEqual(errors,[]);console.log('PASS',width,'admin service/day locks, public unavailable/day disabled, privacy, Airbnb mapping, unlock, axe and overflow');await c.close();
 }await browser.close();})().catch(e=>{console.error(e);process.exit(1)});
+
 
 
