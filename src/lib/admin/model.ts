@@ -1,3 +1,4 @@
+export {formatAddress} from "../../../supabase/functions/_shared/address.ts";
 export const STATUS = {
   pending: "Booked",
   confirmed: "Confirmed",
@@ -53,6 +54,7 @@ export type Booking = {
   address?: string | null;
   city?: string | null;
   postal_code?: string | null;
+  unit?: string | null;
   visit_date: string;
   visit_time: string;
   items: {

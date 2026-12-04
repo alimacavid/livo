@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {addressParts} from '../src/lib/admin/address-autocomplete.ts';
 import {cityTravelFee,bookingTravel} from '../src/lib/admin/model.ts';
 test('Google New address components fill city, postal code and country',()=>{
- assert.deepEqual(addressParts({formattedAddress:'123 Main St, Vancouver, BC V5K 1A1, Canada',addressComponents:[{longText:'Vancouver',types:['locality']},{longText:'V5K 1A1',types:['postal_code']},{longText:'Canada',shortText:'CA',types:['country']}]}),{address:'123 Main St, Vancouver, BC V5K 1A1, Canada',city:'Vancouver',postal_code:'V5K 1A1',country:'CA'});
+ assert.deepEqual(addressParts({formattedAddress:'123 Main St, Vancouver, BC V5K 1A1, Canada',addressComponents:[{longText:'Vancouver',types:['locality']},{longText:'V5K 1A1',types:['postal_code']},{longText:'Canada',shortText:'CA',types:['country']}]}),{address:'123 Main St',unit:'',city:'Vancouver',postal_code:'V5K 1A1',country:'CA'});
  assert.equal(addressParts({addressComponents:[{longText:'Langley',types:['administrative_area_level_3']}]}).city,'Langley');
  assert.equal(addressParts({}).postal_code,'');
 });

@@ -1,5 +1,5 @@
 import { crewText, demo, updateBooking } from "./data";
-import { type Booking, bookingServiceName, type Data } from "./model";
+import { type Booking, formatAddress, bookingServiceName, type Data } from "./model";
 const esc = (s: unknown) =>
   String(s ?? "").replace(
     /[&<>"']/g,
@@ -82,7 +82,7 @@ export function attachCrewText(b: Booking, data: Data) {
         ? {
           message: `LIVO job: ${
             bookingServiceName(b)
-          }, ${b.visit_date}, ${b.visit_time}. ${b.address || ""}. Customer: ${
+          }, ${b.visit_date}, ${b.visit_time}. ${formatAddress(b)}. Customer: ${
             b.customer_name.split(/\s+/)[0]
           } ${b.customer_name.trim().split(/\s+/).slice(-1)[0][0]}. Access: ${
             b.access_notes || "None"

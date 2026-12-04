@@ -22,12 +22,14 @@ function loadPlaces(key: string): Promise<PlacesLibrary> {
 }
 export function addressParts(place:{formattedAddress?:string;addressComponents?:Component[]}) {
   const get=(type:string)=>place.addressComponents?.find(c=>c.types.includes(type));
-  return {address:place.formattedAddress||'',city:get('locality')?.longText||get('postal_town')?.longText||get('sublocality_level_1')?.longText||get('administrative_area_level_3')?.longText||'',postal_code:get('postal_code')?.longText||'',country:get('country')?.shortText||''};
+  const street=[get('street_number')?.longText,get('route')?.shortText||get('route')?.longText].filter(Boolean).join(' ');
+  return {unit:get('subpremise')?.longText||'',address:street||place.formattedAddress?.split(',')[0]?.trim()||'',city:get('locality')?.longText||get('postal_town')?.longText||get('sublocality_level_1')?.longText||get('administrative_area_level_3')?.longText||'',postal_code:get('postal_code')?.longText||'',country:get('country')?.shortText||''};
 }
-export function attachAddressAutocomplete(options:{input:HTMLInputElement;city:HTMLInputElement;postal:HTMLInputElement;container:HTMLElement;status:HTMLElement;changed:()=>void;key?:string}) {
+export function attachAddressAutocomplete(options:{input:HTMLInputElement;city:HTMLInputElement;postal:HTMLInputElement;unit?:HTMLInputElement;container:HTMLElement;status:HTMLElement;changed:()=>void;key?:string}) {
   const {input,city,postal,container,status,changed}=options;
   const key=(options.key ?? import.meta.env.PUBLIC_GOOGLE_PLACES_KEY ?? '').trim();
-  let version=0,timer=0,token:unknown,results:Prediction[]=[],active=-1;
+  let version=0,timer=0,token:unknown,results:Prediction[]=[],active=-1,unitFromGoogle=false;
+  options.unit?.addEventListener('input',()=>{unitFromGoogle=false;});
   const close=()=>{container.replaceChildren();container.hidden=true;input.setAttribute('aria-expanded','false');input.removeAttribute('aria-activedescendant');results=[];active=-1;};
   input.setAttribute('role','combobox');input.setAttribute('aria-autocomplete','list');input.setAttribute('aria-expanded','false');input.setAttribute('aria-controls','admin-address-options');
   const manual=()=>{close();status.textContent='Suggestions unavailable. Enter address, city and postal code manually.';};
@@ -40,7 +42,9 @@ export function attachAddressAutocomplete(options:{input:HTMLInputElement;city:H
       const parts=addressParts(place);
       if(parts.country!=='CA' || !parts.address)throw new Error('Choose a Canadian address');
       input.value=parts.address;city.value=parts.city;postal.value=parts.postal_code;
-      status.textContent=parts.city?'Address selected. You can edit the address details.':'Enter the city manually to calculate travel.';
+      if(options.unit && parts.unit){options.unit.value=parts.unit;unitFromGoogle=true;}
+      else if(options.unit && unitFromGoogle){options.unit.value='';unitFromGoogle=false;}
+      status.textContent=parts.unit.length>20?'Unit / Suite must be 20 characters or fewer. Edit it before saving.':parts.city?'Address selected. You can edit the address details.':'Enter the city manually to calculate travel.';
       changed();
     }catch{if(request===version)manual();}
   };
@@ -66,7 +70,9 @@ export function attachAddressAutocomplete(options:{input:HTMLInputElement;city:H
     }catch{if(request===version)manual();}
   };
   input.addEventListener('input',()=>{
-    const request=++version;clearTimeout(timer);close();city.value='';postal.value='';changed();
+    const request=++version;clearTimeout(timer);close();city.value='';postal.value='';
+    if(options.unit && unitFromGoogle){options.unit.value='';unitFromGoogle=false;}
+    changed();
     const query=input.value.trim();
     if(!key || query.length<3){status.textContent='Enter address, city and postal code. Suggestions appear after 3 characters when available.';if(!query)token=undefined;return;}
     input.removeAttribute('list');input.autocomplete='off';status.textContent='Looking for addresses…';timer=window.setTimeout(()=>void search(query,request),250);

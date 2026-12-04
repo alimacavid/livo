@@ -24,6 +24,7 @@ export type NewBookingInput = {
   address: string;
   city?: string;
   postal_code?: string;
+  unit?: string;
   service: string;
   tier: string;
   addons: Record<string, number>;
@@ -41,6 +42,7 @@ export type NewBookingPayload = Pick<
   | "address"
   | "city"
   | "postal_code"
+  | "unit"
   | "division"
   | "sub_service"
   | "tier"
@@ -109,6 +111,8 @@ export function buildNewBooking(
     throw new Error("Enter an address (up to 300 characters).");
   const cityName=input.city?.trim() ?? city(address), postalCode=input.postal_code?.trim().toUpperCase() || "";
   if ((input.city !== undefined && !cityName) || cityName.length>120) throw new Error("Enter the city (up to 120 characters).");
+  const unit=input.unit?.trim() || "";
+  if(unit.length>20) throw new Error("Keep Unit / Suite under 20 characters.");
   if (postalCode.length>20) throw new Error("Keep the postal code under 20 characters.");
   const service = catalog.services.find((s) => s.id === input.service),
     tier = service?.tiers.find((t) => t.id === input.tier);
@@ -193,6 +197,7 @@ export function buildNewBooking(
     address,
     city: cityName || null,
     postal_code: postalCode || null,
+    ...(unit ? {unit} : {}),
     division: service.division,
     sub_service: service.sub_service,
     tier: tier.id,

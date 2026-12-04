@@ -2522,3 +2522,10 @@ button.danger:disabled {
 .address-suggestions [role=option] { min-height:44px; padding:12px; cursor:pointer; overflow-wrap:anywhere; }
 .address-suggestions [role=option]:hover,.address-suggestions [aria-selected=true] { background:#eee7f5; color:var(--purple); }
 .address-suggestions > img { display:block; margin:8px 10px; width:120px; height:14px; }
+.address-unit-row { display:grid; grid-template-columns:minmax(0,1fr) 100px; gap:10px; align-items:start; }
+.address-unit-row > * { min-width:0; }
+.address-unit-row input { width:100%; min-width:0; }
+.email-domains { display:flex; flex-wrap:wrap; gap:8px; margin:-4px 0 16px; }
+.email-domains[hidden],.email-typo[hidden] { display:none; }
+.email-domains button,.email-typo button { min-height:44px; padding:8px 12px; }
+.email-typo { margin-bottom:16px; color:var(--purple); overflow-wrap:anywhere; }

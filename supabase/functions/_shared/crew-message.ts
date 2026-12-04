@@ -1,3 +1,4 @@
+import {formatAddress} from './address.ts';
 export type CrewJob = {
   id: string;
   kind: string;
@@ -9,6 +10,8 @@ export type CrewJob = {
   session?: string | null;
   session_length?: number;
   address: string | null;
+  unit?: string | null;
+  city?: string | null;
   access_notes: string | null;
   items: unknown;
   sub_service?: string;
@@ -57,7 +60,7 @@ export function crewMessage(job: CrewJob) {
   return `LIVO job: ${service(job)}, ${dayDate(job.visit_date)}, ${
     crewWindow(job)
   }. ${
-    clean(job.address) || "Address not provided"
+    clean(formatAddress(job)) || "Address not provided"
   }. Customer: ${customer}. Access: ${
     clean(job.access_notes) || "None"
   }. Reply OK to confirm.`;
@@ -132,6 +135,6 @@ export function nightlyMessage(date: string, jobs: CrewJob[]) {
           ? order.indexOf(crewWindow(b).split(" + ")[0])
           : 99) ||
       a.id.localeCompare(b.id)
-    ).map((j) => `${crewWindow(j)} · ${service(j)} · ${area(j.address)}`)
+    ).map((j) => `${crewWindow(j)} · ${service(j)} · ${j.city || area(j.address)}`)
       .join("\n");
 }

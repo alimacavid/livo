@@ -94,6 +94,11 @@ test('structured city is saved and controls travel instead of address parsing',(
  assert.equal(suggestedPrice(catalog.services[0],'small',{},'123 Street, Vancouver',35,'Burnaby'),200);
  assert.throws(()=>buildNewBooking({...input,city:''},catalog,context),/city/);
 });
+test('optional units are stored separately and never exceed 20 characters',()=>{
+ assert.equal(buildNewBooking({...input,unit:'1205'},catalog,context).unit,'1205');
+ assert(!Object.hasOwn(buildNewBooking({...input,unit:''},catalog,context),'unit'));
+ assert.throws(()=>buildNewBooking({...input,unit:'x'.repeat(21)},catalog,context),/Unit \/ Suite/);
+});
 test("invalid contacts, dates, service, price, quantities and inactive crew cannot be submitted", () => {
   for (const patch of [
     { name: "" },

@@ -1,3 +1,4 @@
+import { attachEmailShortcuts } from "./email-shortcuts";
 import { attachAddressAutocomplete } from "./address-autocomplete";
 import { createBooking, adminHref } from "./data";
 import {
@@ -47,7 +48,7 @@ export function renderNewBooking(
   const back = customer
     ? `/admin/customers/detail?phone=${encodeURIComponent(customer.phone)}`
     : "/admin/bookings";
-  content.innerHTML = `<div class="section-head"><p>${helpers.link(back, customer ? "← Customer" : "← Bookings")}</p></div><form id="new-booking-form"><div class="split new-booking-grid"><section class="panel"><h2>Customer & location</h2><label class="field">Customer name<input name="customer_name" autocomplete="name" required maxlength="120" value="${esc(customer?.name)}"/></label><label class="field">Phone<input name="customer_phone" type="tel" autocomplete="tel" required maxlength="30" value="${esc(customer?.phone)}"/></label><label class="field">Email (optional)<input name="customer_email" type="email" autocomplete="email" maxlength="200" value="${esc(customer?.email)}"/></label><div class="admin-address-field"><label class="field">Address<input name="address" autocomplete="street-address" required maxlength="300" list="customer-addresses" value="${esc(savedPlace?.address || previous?.address)}" aria-describedby="address-status"/></label><div id="admin-address-suggestions" class="address-suggestions" hidden></div></div><p id="address-status" class="form-hint" role="status">Enter address, city and postal code. Suggestions appear after 3 characters when available.</p><label class="field">City<input name="city" autocomplete="address-level2" required maxlength="120" value="${esc(previous?.address === savedPlace?.address || !savedPlace ? previous?.city || city(savedPlace?.address || previous?.address) : city(savedPlace.address))}"/></label><label class="field">Postal code (optional)<input name="postal_code" autocomplete="postal-code" maxlength="20" value="${esc(previous?.address === savedPlace?.address || !savedPlace ? previous?.postal_code : "")}"/></label><p id="travel-status" class="form-hint" role="status"></p><datalist id="customer-addresses">${
+  content.innerHTML = `<div class="section-head"><p>${helpers.link(back, customer ? "← Customer" : "← Bookings")}</p></div><form id="new-booking-form"><div class="split new-booking-grid"><section class="panel"><h2>Customer & location</h2><label class="field">Customer name<input name="customer_name" autocomplete="name" required maxlength="120" value="${esc(customer?.name)}"/></label><label class="field">Phone<input name="customer_phone" type="tel" autocomplete="tel" required maxlength="30" value="${esc(customer?.phone)}"/></label><label class="field">Email (optional)<input name="customer_email" type="email" autocomplete="email" maxlength="200" value="${esc(customer?.email)}"/></label><div id="email-domains" class="email-domains" role="group" aria-label="Email domain shortcuts" hidden></div><div id="email-typo" class="email-typo" role="status" hidden></div><div class="address-unit-row"><div class="admin-address-field"><label class="field">Address<input name="address" autocomplete="street-address" required maxlength="300" list="customer-addresses" value="${esc(savedPlace?.address || previous?.address)}" aria-describedby="address-status"/></label><div id="admin-address-suggestions" class="address-suggestions" hidden></div></div><label class="field unit-field">Unit / Suite<input name="unit" autocomplete="address-line2" maxlength="20" value="${esc(previous?.address === savedPlace?.address || !savedPlace ? previous?.unit : "")}"/></label></div><p id="address-status" class="form-hint" role="status">Enter address, city and postal code. Suggestions appear after 3 characters when available.</p><label class="field">City<input name="city" autocomplete="address-level2" required maxlength="120" value="${esc(previous?.address === savedPlace?.address || !savedPlace ? previous?.city || city(savedPlace?.address || previous?.address) : city(savedPlace.address))}"/></label><label class="field">Postal code (optional)<input name="postal_code" autocomplete="postal-code" maxlength="20" value="${esc(previous?.address === savedPlace?.address || !savedPlace ? previous?.postal_code : "")}"/></label><p id="travel-status" class="form-hint" role="status"></p><datalist id="customer-addresses">${
     customer
       ? data.places
           .filter((p) => p.customer_id === customer.id)
@@ -138,7 +139,8 @@ export function renderNewBooking(
   };
   tierSelect.onchange = refreshPrice;
   field("city").addEventListener("input",refreshPrice);
-  attachAddressAutocomplete({input:field("address"),city:field("city"),postal:field("postal_code"),container:document.getElementById("admin-address-suggestions")!,status:document.getElementById("address-status")!,changed:refreshPrice});
+  attachEmailShortcuts(field("customer_email"),document.getElementById("email-domains")!,document.getElementById("email-typo")!);
+  attachAddressAutocomplete({input:field("address"),unit:field("unit"),city:field("city"),postal:field("postal_code"),container:document.getElementById("admin-address-suggestions")!,status:document.getElementById("address-status")!,changed:refreshPrice});
   refreshPrice();
   price.addEventListener("input", () => {
     overridden = true;
@@ -158,6 +160,7 @@ export function renderNewBooking(
         address: field("address").value,
         city: field("city").value,
         postal_code: field("postal_code").value,
+        unit: field("unit").value,
         service: serviceSelect.value,
         tier: tierSelect.value,
         addons: quantities(),
