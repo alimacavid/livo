@@ -33,6 +33,7 @@ let step = 0,
   resume: File | undefined;
 const changed = () => {
   requestId = crypto.randomUUID();
+  if (!submit.disabled) status.textContent = "";
 };
 const announce = (error: unknown) => {
   status.textContent = error instanceof Error ? error.message : String(error);
@@ -188,6 +189,10 @@ const photoEditor = attachPhotoCrop(photoRoot, undefined, {
   onChange: () => {
     changed();
     photoState();
+    if (photoEditor.file) {
+      photoRoot.querySelector<HTMLElement>(".photo-status")!.textContent =
+        "Ready to send with your application.";
+    }
   },
   onStateChange: photoState,
 });
