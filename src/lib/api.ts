@@ -1,3 +1,4 @@
+import { PUBLIC_SESSIONS, vancouverToday } from './public-sessions.ts';
 // ─────────────────────────────────────────────────────────────
 //  LIVO — browser data layer (bookings, quotes, photos, sign-in)
 //
@@ -19,33 +20,27 @@ const ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZ
 export const LIVE = typeof location !== 'undefined' && ['livoland.com', 'www.livoland.com'].includes(location.hostname);
 export const TEST = !LIVE;
 
-export type Availability = { date: string; window: string; available: boolean };
-export const SLOT_UNAVAILABLE = 'That time is no longer available, please pick another.';
-export async function getAvailability(start: string, end: string, windows: string[]): Promise<Availability[]> {
-  if (TEST) {
-    // Local-only admin fixtures can exercise public availability without sending.
-    const state = JSON.parse(sessionStorage.getItem('livo-demo-schedule') || 'null');
-    const bookings = JSON.parse(sessionStorage.getItem('livo-admin-demo') || 'null')?.bookings || [];
+export { SLOT_UNAVAILABLE } from './public-sessions.ts';
+export type Availability = { date: string; session: string; available: boolean };
+export async function getAvailability(service: string, start: string, end: string): Promise<Availability[]> {
+  // Demo admin locks are isolated to this browser; real previews read the live RPC.
+  const state = TEST ? JSON.parse(sessionStorage.getItem('livo-admin-roster-v2') || 'null') : null;
+  if (state) {
     const rows: Availability[] = [];
     for (let d = new Date(start + 'T12:00:00Z'); d.toISOString().slice(0, 10) <= end; d.setUTCDate(d.getUTCDate() + 1)) {
       const date = d.toISOString().slice(0, 10);
-      for (const window of windows) {
-        const rule = state?.rules.find((r: any) => r.date === date && r.time_window === window);
-        const capacity = rule?.capacity ?? state?.settings?.teams_available ?? 1;
-        const count = bookings.filter((b: any) => b.kind === 'booking' && b.status !== 'cancelled' && b.visit_date === date && b.visit_time === window).length;
-        rows.push({ date, window, available: !rule?.blocked && count < capacity });
-      }
+      for (const session of PUBLIC_SESSIONS) rows.push({ date, session, available: date >= vancouverToday() && !state.blocks.some((b: any) => b.date === date && b.session === session && b.blocked && (b.scope === 'all' || b.service_id === service)) });
     }
     return rows;
   }
-  const response = await fetch(`${SUPABASE_URL}/rest/v1/rpc/slot_availability`, {
+  const response = await fetch(`${SUPABASE_URL}/rest/v1/rpc/public_session_availability`, {
     method: 'POST', headers: { 'Content-Type': 'application/json', apikey: ANON, Authorization: `Bearer ${ANON}` },
-    body: JSON.stringify({ start_date: start, end_date: end }),
+    body: JSON.stringify({ p_service: service, p_from: start, p_to: end }),
   });
   const rows = await response.json();
   if (!response.ok || !Array.isArray(rows)) throw new Error('Availability could not be checked. Please try again.');
-  // Only accept the three public fields; never expose a reason or capacity.
-  return rows.map(r => ({ date: String(r.date), window: String(r.window), available: r.available === true }));
+  // Whitelist the only three public fields, even if a response has extra fields.
+  return rows.map(r => ({ date: String(r.date), session: String(r.session), available: r.available === true }));
 }
 
 export type HomeDetails = { tier: string; fullBathrooms: number; halfBathrooms: number; city?: string };

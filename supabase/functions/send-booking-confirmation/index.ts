@@ -1,4 +1,4 @@
-// LIVO — send-booking-confirmation (2026-11-23: estimates, location and preparation in confirmations)
+// LIVO — send-booking-confirmation (2026-12-04: public session locks preflight + 409; based on live v12)
 // Stores a booking OR a quote request, saves the customer's details when they
 // asked for it, and sends text + email confirmations (customer) and a new-job
 // alert with photo links (LIVO).
@@ -8,7 +8,7 @@
 //          LIVO_ALERT_PHONE, LIVO_ALERT_EMAIL (where new-job alerts go)
 //          SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY (auto-injected)
 
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.86.0";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -18,6 +18,7 @@ const cors = {
 const money = (n: number) => "$" + Math.round(n);
 const clip = (s: unknown, n = 500) => (typeof s === "string" ? s.trim().slice(0, n) : "");
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+const UNAVAILABLE = "That time is no longer available. Please choose another.";
 
 interface Item { svcName: string; group: string; size: string; freq: string; price: number }
 interface Payload {
@@ -47,34 +48,30 @@ const estimateText = (p: Payload, estimate: number) => money(estimate) + (p.segm
 const locationOf = (p: Payload) => clip(p.location, 160);
 const serviceOf = (p: Payload) => clip(p.service, 120) || clip(p.items[0]?.group, 120);
 
+const SMS_FOOTER = "Questions? Call 888-802-LIVO.";
+function shortSms(body: string) {
+  const clean = body.replace(/[–—]/g, "-").replace(/\s*·\s*/g, ", ").replace(/[‘’]/g, "'").replace(/\s+/g, " ").trim();
+  const budget = 160 - "LIVO: ".length - 1 - SMS_FOOTER.length;
+  const text = clean.length <= budget ? clean : clean.slice(0, budget - 3).trimEnd() + "...";
+  return `LIVO: ${text} ${SMS_FOOTER}`;
+}
 function customerSms(kind: string, ref: string, when: string, p: Payload) {
-  const service = serviceOf(p), estimate = estimateOf(p);
-  if (kind === "quote") return [
-    `LIVO: quote request received #${ref} for ${service}.`,
-    estimate != null ? `Rough price from ${estimateText(p, estimate)}. Final price confirmed on site.` : "",
-    "We'll text your quote, usually the same day. Questions? 888-802-LIVO",
-  ].filter(Boolean).join("\n");
-  return [
-    `LIVO: booking received #${ref}`,
-    when,
-    `${service} · ${money(p.total)}, pay after the job`,
-    "We'll text you to confirm your crew.",
-    prepOf(p).length ? `Get ready: ${prepOf(p).slice(0, 2).join(" ")}` : "",
-    "Full list in your email. Questions? 888-802-LIVO",
-  ].filter(Boolean).join("\n");
+  if (kind === "quote") return shortSms(`Quote request #${ref} received. We'll contact you with your quote. Details by email.`);
+  return shortSms(`Booking #${ref} received. ${when}. Total ${money(p.total)}. Details by email.`);
 }
 
-function alertSms(kind: string, ref: string, when: string, p: Payload, photoCount: number) {
-  const estimate = estimateOf(p);
-  return [
-    `NEW ${kind.toUpperCase()} #${ref} · ${p.segment === "commercial" ? "commercial" : "residential"}`,
-    serviceOf(p),
-    `${clip(p.business, 60) || p.name} · ${p.phone}`,
-    when,
-    locationOf(p) ? `Location: ${locationOf(p)}` : "",
-    kind === "quote" && estimate != null ? `Rough price from ${estimateText(p, estimate)}` : "",
-    photoCount ? `${photoCount} photos — see email` : "",
-  ].filter(Boolean).join("\n");
+function alertSms(kind: string, ref: string, when: string, p: Payload, _photoCount: number) {
+  const plain = (value: string) => value.replace(/[–—]/g, "-").replace(/\s*·\s*/g, ", ").replace(/[‘’]/g, "'").replace(/\s+/g, " ").trim();
+  const part = (value: string, limit: number) => plain(value).slice(0, limit).replace(/[.,\s]+$/, "");
+  const city = part(p.home?.city || (p.address?.includes(",") ? p.address.split(",").pop()! : ""), 25);
+  const name = part(p.name, 32);
+  const dateTime = kind === "booking" ? part(when.replace(/^([A-Za-z]{3}),\s*/, "$1 "), 36) : "";
+  const prefix = `LIVO: New ${kind === "quote" ? "quote request" : "booking"} #${ref}.`;
+  const ending = [dateTime, city, name].filter(Boolean).map(value => `${value}.`).join(" ");
+  const serviceBudget = 160 - prefix.length - ending.length - 3;
+  const service = plain(serviceOf(p));
+  const shortService = service.length <= serviceBudget ? service : service.slice(0, serviceBudget - 3).trimEnd() + "...";
+  return `${prefix} ${shortService}${shortService.endsWith(".") ? "" : "."} ${ending}`;
 }
 
 async function sha256(s: string) {
@@ -95,13 +92,15 @@ Deno.serve(async (req) => {
 
     const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 
-    if (kind === "booking") {
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(body.date || "")) return json({ error: "Choose a valid date." }, 400);
-      const { data: slots, error } = await db.rpc("slot_availability", { start_date: body.date, end_date: body.date });
+    // Session-lock preflight (the database trigger is authoritative; this avoids
+    // saving customer/place or sending messages for a locked session).
+    if (body.date) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(body.date)) return json({ error: "Choose a valid date." }, 400);
+      const session = ({ "Early Turnover": "Morning", "Standard Turnover": "Midday", "Late Turnover": "Afternoon" } as Record<string, string>)[body.time] || body.time;
+      const { data: slots, error } = await db.rpc("public_session_availability", { p_service: `${body.div}/${body.sub}`, p_from: body.date, p_to: body.date });
       if (error) return json({ error: "Availability could not be checked. Please try again." }, 503);
-      if (!slots?.some((s: { window: string; available: boolean }) => s.window === body.time && s.available))
-        return json({ error: "That time is no longer available, please pick another." }, 409);
-    }
+      if (!slots?.some((s: { session: string; available: boolean }) => s.session === session && s.available)) return json({ error: UNAVAILABLE }, 409);
+    } else if (kind === "booking") return json({ error: "Choose a valid date." }, 400);
 
     // ---- saved customer (only if asked, or already signed in) ----
     let customerId: string | null = null; let placeId: string | null = null;
@@ -147,9 +146,8 @@ Deno.serve(async (req) => {
       description: clip(body.description, 2000) || null, notes: clip(body.notes, 1000) || null,
       photos, customer_id: customerId, place_id: placeId, status: "pending",
     }).select().single();
-    // The database trigger repeats the check atomically, including concurrent requests.
-    if (dbErr?.message.includes("slot_unavailable")) return json({ error: "That time is no longer available, please pick another." }, 409);
-    if (dbErr) return json({ error: "Could not save request." }, 500);
+    if (dbErr?.message?.includes("That time is no longer available")) return json({ error: UNAVAILABLE }, 409);
+    if (dbErr) return json({ error: "Could not save request.", detail: dbErr.message }, 500);
 
     const ref = booking.id.slice(0, 8).toUpperCase();
     const nice = /^\d{4}-\d{2}-\d{2}$/.test(body.date) ? new Date(body.date + "T12:00:00Z").toLocaleDateString("en-CA", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }) : body.date;
