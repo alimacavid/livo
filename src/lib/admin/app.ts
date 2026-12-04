@@ -1,3 +1,6 @@
+import {bookingEditIdentity} from "./booking-edit";
+import {ROSTER_SERVICES} from "./roster-catalog";
+import {serviceOf} from "./roster-model";
 import { adminReturnPath, adminLoginPath } from "./auth-routing";
 import { attachCrewText } from "./phase2";
 import { renderSchedule, renderPeople, renderTeamUp, attachTeamAssignment } from './roster-ui';
@@ -371,10 +374,15 @@ function bookingDetail() {
     )
     .join(
       "",
-    )}</select></label><label class="field">Visit date<input name="visit_date" type="date" value="${esc(b.visit_date)}" required/></label><label class="field">Time / arrival window<input name="visit_time" value="${esc(b.visit_time === "Evening" ? "Evening (old)" : b.visit_time)}" maxlength="80" required/></label><label class="field">Agreed start (Vancouver time)<input name="start_local" type="datetime-local" value="${b.scheduled_start_at ? localInput(b.scheduled_start_at) : ""}"/></label><small>Optional. Otherwise lateness starts at the end of the existing arrival window.</small><label class="field">Payment<select name="payment" ${b.kind === "quote" ? "disabled" : ""}><option value="unknown" ${b.is_paid == null ? "selected" : ""}>Unknown</option><option value="paid" ${b.is_paid === true ? "selected" : ""}>Paid</option><option value="unpaid" ${b.is_paid === false ? "selected" : ""}>Unpaid</option></select></label><label class="field">Internal notes<textarea name="admin_notes" maxlength="10000">${esc(b.admin_notes)}</textarea></label><div class="actions"><button class="primary" type="submit">Save changes</button></div><p class="muted">Changes do not send SMS or email.</p><div class="cancel-row">${b.status === "cancelled" ? `<button type="button" class="danger" data-delete-booking="${esc(b.id)}">Delete permanently</button>` : '<button type="button" class="danger" id="cancel">Cancel booking</button>'}</div></form></section></div>`;
+    )}</select></label><label class="field">Service for scheduling<select name="admin_service_id" required><option value="">Choose a service</option>${ROSTER_SERVICES.map(s=>`<option value="${esc(s.id)}" ${s.id===serviceOf(b,ROSTER_SERVICES)?"selected":""}>${esc(s.name)}</option>`).join("")}</select></label><label class="field">Visit date<input name="visit_date" type="date" min="${localParts().date}" value="${esc(b.visit_date)}" required/></label><label class="field">Time / arrival window<input name="visit_time" value="${esc(b.visit_time === "Evening" ? "Evening (old)" : b.visit_time)}" maxlength="80" required/></label><label class="field">Agreed start (Vancouver time)<input name="start_local" type="datetime-local" value="${b.scheduled_start_at ? localInput(b.scheduled_start_at) : ""}"/></label><small>Optional. Otherwise lateness starts at the end of the existing arrival window.</small><label class="field">Payment<select name="payment" ${b.kind === "quote" ? "disabled" : ""}><option value="unknown" ${b.is_paid == null ? "selected" : ""}>Unknown</option><option value="paid" ${b.is_paid === true ? "selected" : ""}>Paid</option><option value="unpaid" ${b.is_paid === false ? "selected" : ""}>Unpaid</option></select></label><label class="field">Internal notes<textarea name="admin_notes" maxlength="10000">${esc(b.admin_notes)}</textarea></label><div class="actions"><button class="primary" type="submit">Save changes</button></div><p class="muted">Changes do not send SMS or email.</p><div class="cancel-row">${b.status === "cancelled" ? `<button type="button" class="danger" data-delete-booking="${esc(b.id)}">Delete permanently</button>` : '<button type="button" class="danger" id="cancel">Cancel booking</button>'}</div></form></section></div>`;
   attachCrewText(b, data);
   attachTeamAssignment(b);
   const form = $("booking-form") as HTMLFormElement;
+  const editDate=form.elements.namedItem("visit_date") as HTMLInputElement;
+  editDate.onfocus=()=>{editDate.min=localParts().date;};
+  editDate.oninput=()=>editDate.setCustomValidity("");
+  editDate.addEventListener("invalid",()=>{editDate.setCustomValidity("Choose today or a later date (Vancouver time).");feedback.textContent="Choose today or a later date (Vancouver time).";feedback.className="error";});
+
   form.onsubmit = async (e) => {
     e.preventDefault();
     const f = new FormData(form),
@@ -392,10 +400,11 @@ function bookingDetail() {
         throw new Error("Agreed start must be on the visit date.");
       if (!String(f.get("visit_time")).trim())
         throw new Error("Enter a time or arrival window.");
+      const identity=bookingEditIdentity(String(f.get("visit_date")),String(f.get("admin_service_id")||""),ROSTER_SERVICES);
       await updateBooking(b.id, {
+        ...identity,
         status,
         crew_lead_id: String(f.get("crew_lead_id")) || null,
-        visit_date: String(f.get("visit_date")),
         ...(b.team_id && String(f.get("visit_date")) !== b.visit_date ? { team_id: null } : {}),
         visit_time: String(f.get("visit_time")).trim() === "Evening (old)" ? "Evening" : String(f.get("visit_time")).trim(),
         scheduled_start_at: start ? fromVancouver(start) : null,

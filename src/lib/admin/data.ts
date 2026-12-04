@@ -92,6 +92,13 @@ export async function crewText(body: Record<string, unknown>) {
   return data;
 }
 export async function updateBooking(id: string, patch: Partial<Booking>) {
+  const validateEdit=()=>{
+    if(patch.visit_date!==undefined){
+      validateBookingDate(patch.visit_date);
+      if(!patch.admin_service_id?.trim())throw new Error("Choose a service before saving this booking.");
+    }
+  };
+  validateEdit();
   if (demo) {
     const b = memory!.bookings.find((b) => b.id === id);
     if (!b) throw new Error("Booking not found.");
@@ -100,6 +107,7 @@ export async function updateBooking(id: string, patch: Partial<Booking>) {
     return;
   }
   if (!(await guard())) throw new Error("Admin session required.");
+  validateEdit();
   const { data, error } = await db
     .from("bookings")
     .update(patch)
