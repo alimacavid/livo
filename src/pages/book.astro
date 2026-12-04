@@ -460,7 +460,7 @@ const COMMERCIAL_DIVS = ['commercial-cleaning', 'restaurant-kitchen-cleaning', '
   let availabilityError = '', availabilityConflict = false;
   const serviceKey = () => st.div + '/' + st.sub;
   const monthKey = () => st.step === 'time' && st.date ? st.date.slice(0, 7) : `${st.month.y}-${String(st.month.m + 1).padStart(2, '0')}`;
-  const slotAvailable = (date: string, window: string) => availability.get(serviceKey() + '|' + date + '|' + windowSession(window)) === true;
+  const slotAvailable = (date: string, window: string) => loadedMonths.has(serviceKey() + '|' + date.slice(0, 7)) && availability.get(serviceKey() + '|' + date + '|' + windowSession(window)) === true;
   function rememberSlots(rows: Availability[], service = serviceKey()) { rows.forEach(r => availability.set(service + '|' + r.date + '|' + r.session, r.available)); }
   const availabilityKey = () => serviceKey() + '|' + monthKey();
   function ensureAvailability() {
@@ -486,9 +486,9 @@ const COMMERCIAL_DIVS = ['commercial-cleaning', 'restaurant-kitchen-cleaning', '
     for (let i = 0; i < first; i++) cells += '<span></span>';
     for (let dd = 1; dd <= days; dd++) {
       const dt = new Date(y, m, dd); const iso = `${y}-${String(m + 1).padStart(2, '0')}-${String(dd).padStart(2, '0')}`;
-      const past = iso < today || !div().times.some(t => slotAvailable(iso, t.id)); const sel = st.date === iso;
+      const past = iso < today || !div().times.some(t => slotAvailable(iso, t.id)); const sel = !past && st.date === iso;
       const lbl = dt.toLocaleDateString('en-CA', { weekday: 'long', month: 'long', day: 'numeric' });
-      cells += `<button data-date="${iso}" ${past ? 'disabled' : ''} aria-pressed="${sel}" aria-label="${lbl}${past ? ', unavailable' : ''}" class="h-11 rounded-full text-[14px] font-semibold transition duration-300 ${sel ? 'bg-purple text-white shadow-lift scale-105' : past ? 'text-gray line-through decoration-1' : 'hover:bg-cloud'}">${dd}</button>`;
+      cells += `<button data-date="${iso}" ${past ? 'disabled' : ''} aria-pressed="${sel}" aria-label="${lbl}${past ? ', unavailable' : ''}" class="h-11 rounded-full text-[14px] font-semibold transition duration-300 ${sel ? 'bg-purple text-white shadow-lift scale-105' : past ? 'bg-cloud text-gray line-through decoration-1' : 'hover:bg-cloud'}">${dd}</button>`;
     }
     return `${availabilityNotice()}${h1(isQuote() ? 'Preferred date' : 'Which day?', isQuote() ? 'We confirm the date with you when we send the quote.' : 'Pick a day. Next you choose a time window.')}
       <div class="mt-5 card p-4">
@@ -728,7 +728,13 @@ const COMMERCIAL_DIVS = ['commercial-cleaning', 'restaurant-kitchen-cleaning', '
 
   function go(step: Step) {
     const fwd = steps().indexOf(step) > steps().indexOf(st.step as Step);
-    st.step = step; render();
+    st.step = step;
+    if (step === 'date' || step === 'time') {
+      // Re-read admin locks when returning to a picker; old cached choices stay disabled meanwhile.
+      if (step === 'date' && st.date) { const [y, m] = st.date.split('-').map(Number); st.month = { y, m: m - 1 }; }
+      loadedMonths.delete(availabilityKey()); availabilityError = '';
+    }
+    render();
     ensureAvailability();
     const v = $('#bk-view'); v.classList.remove('step-fwd', 'step-back'); void v.offsetWidth; v.classList.add(fwd ? 'step-fwd' : 'step-back');
     scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
@@ -818,6 +824,12 @@ const COMMERCIAL_DIVS = ['commercial-cleaning', 'restaurant-kitchen-cleaning', '
   }
   new MutationObserver(() => requestAnimationFrame(fit)).observe($('#bk-view'), { childList: true });
   addEventListener('resize', () => requestAnimationFrame(fit));
+  const refreshVisibleLocks = () => {
+    if (!['date', 'time'].includes(st.step) || loadingMonths.has(availabilityKey())) return;
+    loadedMonths.delete(availabilityKey()); availabilityError = ''; render();
+  };
+  addEventListener('focus', refreshVisibleLocks);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refreshVisibleLocks(); });
   document.fonts?.ready.then(() => requestAnimationFrame(fit)); // fonts can change heights after first paint
   $('#bk-view').addEventListener('load', () => requestAnimationFrame(fit), true); // add-on photos
   $('#bk-back').addEventListener('click', () => { const i = steps().indexOf(st.step as Step); if (i > 0) go(steps()[i - 1]); });
