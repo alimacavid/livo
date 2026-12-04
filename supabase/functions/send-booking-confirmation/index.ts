@@ -95,13 +95,16 @@ Deno.serve(async (req) => {
 
     const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 
-    if (kind === "booking") {
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(body.date || "")) return json({ error: "Choose a valid date." }, 400);
-      const { data: slots, error } = await db.rpc("slot_availability", { start_date: body.date, end_date: body.date });
+    // The database trigger is authoritative; this preflight avoids side effects
+    // (saved customer/place, notifications) for windows already locked.
+    if (body.date) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(body.date)) return json({ error: "Choose a valid date." }, 400);
+      const session = ({ "Early Turnover": "Morning", "Standard Turnover": "Midday", "Late Turnover": "Afternoon" } as Record<string,string>)[body.time] || body.time;
+      const { data: slots, error } = await db.rpc("public_session_availability", { p_service: `${body.div}/${body.sub}`, p_from: body.date, p_to: body.date });
       if (error) return json({ error: "Availability could not be checked. Please try again." }, 503);
-      if (!slots?.some((s: { window: string; available: boolean }) => s.window === body.time && s.available))
-        return json({ error: "That time is no longer available, please pick another." }, 409);
-    }
+      if (!slots?.some((s: { session: string; available: boolean }) => s.session === session && s.available))
+        return json({ error: "That time is no longer available. Please choose another." }, 409);
+    } else if (kind === "booking") return json({ error: "Choose a valid date." }, 400);
 
     // ---- saved customer (only if asked, or already signed in) ----
     let customerId: string | null = null; let placeId: string | null = null;
@@ -148,7 +151,7 @@ Deno.serve(async (req) => {
       photos, customer_id: customerId, place_id: placeId, status: "pending",
     }).select().single();
     // The database trigger repeats the check atomically, including concurrent requests.
-    if (dbErr?.message.includes("slot_unavailable")) return json({ error: "That time is no longer available, please pick another." }, 409);
+    if (dbErr?.message.includes("That time is no longer available") || dbErr?.message.includes("slot_unavailable")) return json({ error: "That time is no longer available. Please choose another." }, 409);
     if (dbErr) return json({ error: "Could not save request." }, 500);
 
     const ref = booking.id.slice(0, 8).toUpperCase();

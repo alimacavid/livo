@@ -167,8 +167,8 @@ const QUOTE_NOTE = 'Every site is different. Final pricing is confirmed after re
 
 const DAY_TIMES = [
   { id: 'Morning', sub: '8:00 – 10:30 am' },
-  { id: 'Midday', sub: '11:00 am – 1:30 pm' },
-  { id: 'Afternoon', sub: '2:00 – 4:30 pm' },
+  { id: 'Midday', sub: '11:00 am – 2:00 pm' },
+  { id: 'Afternoon', sub: '2:30 – 5:00 pm' },
 ];
 
 const ONE_TIME: Freq[] = [{ id: 'onetime', name: 'One-Time', sub: 'Single visit', discount: 0 }];
@@ -353,12 +353,11 @@ export const DIVISIONS: Division[] = [
       { id: 'every', name: 'Ongoing', sub: 'Every checkout, same crew, scheduled around your bookings', discount: 0 },
     ],
     times: [
-      { id: 'Early Turnover', sub: '10:00 am – 1:00 pm' },
-      { id: 'Standard Turnover', sub: '11:00 am – 3:00 pm' },
-      { id: 'Late Turnover', sub: '1:00 – 4:00 pm' },
+      { id: 'Standard Turnover', sub: '11:00 am – 2:00 pm · Midday' },
+      { id: 'Late Turnover', sub: '2:30 – 5:00 pm · Afternoon' },
     ],
     faqs: [
-      { q: 'Can you work with my check-in times?', a: 'Tell us your checkout and next check-in times. We confirm the timing and availability with you.' },
+      { q: 'Can you work with my check-in times?', a: 'Choose Standard Turnover (Midday, 11:00 am–2:00 pm) or Late Turnover (Afternoon, 2:30–5:00 pm). Tell us your checkout and next check-in times so we can confirm the timing with you.' },
       { q: 'Do you report damage or missing items?', a: 'Yes. You get completion photos and we flag anything broken or missing right away.' },
       { q: 'Do you do the laundry?', a: 'Yes, as an add-on, using the washer and dryer in your unit. Swapping beds with your prepared clean linens, setting out fresh towels and putting out your supplies are included. Washing and drying laundry in your on-site machines is optional.' },
     ],
@@ -671,7 +670,7 @@ export const DIVISIONS: Division[] = [
       { id: 'biweekly', name: 'Every 2 Weeks', sub: 'Quoted per visit', discount: 0 },
       { id: 'monthly', name: 'Monthly', sub: 'Quoted per visit', discount: 0 },
     ],
-    times: [{ id: 'Agree a visit time', sub: 'We confirm a suitable time with your quote' }],
+    times: DAY_TIMES,
     faqs: [
       { q: 'Can you work around our team?', a: 'We agree visit times with you when we confirm your quote.' },
       { q: 'How do you price commercial work?', a: 'Send photos for a free quote and we confirm the price, usually the same day. If photos are not enough, we book a free site visit.' },
@@ -726,7 +725,7 @@ export const DIVISIONS: Division[] = [
       { id: 'biweekly', name: 'Every 2 Weeks', sub: 'Quoted per visit', discount: 0 },
       { id: 'monthly', name: 'Monthly', sub: 'Quoted per visit', discount: 0 },
     ],
-    times: [{ id: 'Agree a visit time', sub: 'We confirm a suitable time with your quote' }],
+    times: DAY_TIMES,
     faqs: [
       { q: 'Do you clean hoods and exhaust ducts?', a: 'No. Hood, duct and grease trap cleaning is a specialist fire-safety service. We clean the kitchen, equipment exteriors, walls and floors.' },
       { q: 'How much does it cost?', a: 'Request a free quote. We confirm the scope and price after a walkthrough.' },

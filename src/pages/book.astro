@@ -151,6 +151,7 @@ const COMMERCIAL_DIVS = ['commercial-cleaning', 'restaurant-kitchen-cleaning', '
 </style>
 
 <script>
+  import { windowSession, vancouverToday } from '../lib/public-sessions';
   import { getAvailability, SLOT_UNAVAILABLE, type Availability, TEST, sendRequest, signedIn, getProfile, normPhone, type Profile, type Place } from '../lib/api';
 
   type Tier = { id: string; name: string; sub?: string; price: number | null; popular?: boolean };
@@ -184,7 +185,7 @@ const COMMERCIAL_DIVS = ['commercial-cleaning', 'restaurant-kitchen-cleaning', '
     date: '',
     time: '',
     junkLocation: '',
-    month: (() => { const n = new Date(); return { y: n.getFullYear(), m: n.getMonth() }; })(),
+    month: (() => { const [y, m] = vancouverToday().split('-').map(Number); return { y, m: m - 1 }; })(),
     firstTime: true,
     photos: [] as { file: File; url: string }[],
     c: { name: '', phone: '', email: '', propertyNickname: '', checkoutTime: '', checkinTime: '', entryMethod: '', entryInstructions: '', strataPlan: '', floors: '', siteContact: '', sitePhone: '', moveRole: '', business: '', city: '', address: '', access: '', description: '', notes: '' },
@@ -433,33 +434,35 @@ const COMMERCIAL_DIVS = ['commercial-cleaning', 'restaurant-kitchen-cleaning', '
   const availability = new Map<string, boolean>();
   const loadedMonths = new Set<string>(), loadingMonths = new Set<string>();
   let availabilityError = '', availabilityConflict = false;
+  const serviceKey = () => st.div + '/' + st.sub;
   const monthKey = () => st.step === 'time' && st.date ? st.date.slice(0, 7) : `${st.month.y}-${String(st.month.m + 1).padStart(2, '0')}`;
-  const slotAvailable = (date: string, window: string) => availability.get(date + '|' + window) === true;
-  function rememberSlots(rows: Availability[]) { rows.forEach(r => availability.set(r.date + '|' + r.window, r.available)); }
+  const slotAvailable = (date: string, window: string) => availability.get(serviceKey() + '|' + date + '|' + windowSession(window)) === true;
+  function rememberSlots(rows: Availability[], service = serviceKey()) { rows.forEach(r => availability.set(service + '|' + r.date + '|' + r.session, r.available)); }
+  const availabilityKey = () => serviceKey() + '|' + monthKey();
   function ensureAvailability() {
     if (!['date', 'time'].includes(st.step)) return;
-    const key = monthKey();
+    const key = availabilityKey(), month = monthKey(), service = serviceKey();
     if (loadedMonths.has(key) || loadingMonths.has(key) || availabilityError) return;
     loadingMonths.add(key);
-    const [y, m] = key.split('-').map(Number);
-    const end = key + '-' + new Date(y, m, 0).getDate();
-    void getAvailability(key + '-01', end, D.divisions.flatMap(d => d.times.map(t => t.id)))
-      .then(rows => { rememberSlots(rows); loadedMonths.add(key); })
+    const [y, m] = month.split('-').map(Number);
+    const end = month + '-' + new Date(y, m, 0).getDate();
+    void getAvailability(service, month + '-01', end)
+      .then(rows => { rememberSlots(rows, service); loadedMonths.add(key); })
       .catch(() => { availabilityError = 'Availability could not be checked. Please try again.'; })
       .finally(() => { loadingMonths.delete(key); if (['date', 'time'].includes(st.step)) { if (st.time && !slotAvailable(st.date, st.time)) st.time = ''; render(); } });
   }
-  const availabilityNotice = () => (availabilityConflict ? `<p id="bk-err" role="alert" class="mt-3 text-sm text-red-700">${SLOT_UNAVAILABLE}</p>` : '') + (availabilityError ? '<p role="alert">' + availabilityError + ' <button type="button" data-retry-availability>Retry</button></p>' : !loadedMonths.has(monthKey()) ? '<p role="status">Checking availability…</p>' : '');
+  const availabilityNotice = () => (availabilityConflict ? `<p id="bk-err" role="alert" class="mt-3 text-sm text-red-700">${SLOT_UNAVAILABLE}</p>` : '') + (availabilityError ? '<p role="alert">' + availabilityError + ' <button type="button" data-retry-availability>Retry</button></p>' : !loadedMonths.has(availabilityKey()) ? '<p role="status">Checking availability…</p>' : '');
   const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   function vDate() {
     const { y, m } = st.month;
     const first = new Date(y, m, 1).getDay(); const days = new Date(y, m + 1, 0).getDate();
-    const today = new Date(); today.setHours(0, 0, 0, 0);
-    const canPrev = new Date(y, m, 1) > today;
+    const today = vancouverToday();
+    const canPrev = `${y}-${String(m + 1).padStart(2, '0')}-01` > today;
     let cells = '';
     for (let i = 0; i < first; i++) cells += '<span></span>';
     for (let dd = 1; dd <= days; dd++) {
       const dt = new Date(y, m, dd); const iso = `${y}-${String(m + 1).padStart(2, '0')}-${String(dd).padStart(2, '0')}`;
-      const past = dt <= today || !div().times.some(t => slotAvailable(iso, t.id)); const sel = st.date === iso;
+      const past = iso < today || !div().times.some(t => slotAvailable(iso, t.id)); const sel = st.date === iso;
       const lbl = dt.toLocaleDateString('en-CA', { weekday: 'long', month: 'long', day: 'numeric' });
       cells += `<button data-date="${iso}" ${past ? 'disabled' : ''} aria-pressed="${sel}" aria-label="${lbl}${past ? ', unavailable' : ''}" class="h-11 rounded-full text-[14px] font-semibold transition duration-300 ${sel ? 'bg-purple text-white shadow-lift scale-105' : past ? 'text-gray line-through decoration-1' : 'hover:bg-cloud'}">${dd}</button>`;
     }
@@ -703,7 +706,8 @@ const COMMERCIAL_DIVS = ['commercial-cleaning', 'restaurant-kitchen-cleaning', '
   $('#bk-view').addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest('button') as HTMLButtonElement | null; if (!b || b.disabled) return;
     const ds = b.dataset;
-    if (ds.retryAvailability !== undefined) { availabilityError = ''; loadedMonths.delete(monthKey()); render(); return; }
+    if (ds.seg || ds.div || ds.sub) { availabilityError = ''; availabilityConflict = false; st.time = ''; }
+    if (ds.retryAvailability !== undefined) { availabilityError = ''; loadedMonths.delete(availabilityKey()); render(); return; }
     if (ds.seg) { pickedDiv = false; st.seg = ds.seg as Seg; st.forBusiness = st.seg === 'commercial'; st.div = divsFor(st.seg)[0].id; st.sub = ''; st.tier = ''; st.addons = {}; st.junkLocation = ''; st.freq = 'onetime'; st.time = ''; }
     else if (ds.div) {
       st.fullBathrooms = null; st.halfBathrooms = 0; st.div = ds.div; st.sub = ''; st.tier = ''; st.addons = {}; st.junkLocation = ''; st.freq = 'onetime'; st.time = '';
@@ -840,6 +844,8 @@ const COMMERCIAL_DIVS = ['commercial-cleaning', 'restaurant-kitchen-cleaning', '
     ];
     st.sending = true; render(); err.textContent = '';
     try {
+      const slots = await getAvailability(serviceKey(), st.date, st.date);
+      if (!div().times.some(t => t.id === st.time) || !slots.some(row => row.date === st.date && row.session === windowSession(st.time) && row.available)) throw new Error(SLOT_UNAVAILABLE);
       const payload: Parameters<typeof sendRequest>[0] & { estimate?: number | null; location?: string } = {
         kind: quote ? 'quote' : 'booking', segment: segment(),
         name: c.name.trim(), email: c.email.trim(), phone,
@@ -865,7 +871,7 @@ const COMMERCIAL_DIVS = ['commercial-cleaning', 'restaurant-kitchen-cleaning', '
       $('#bk-top').classList.add('invisible');
     } catch (error) {
       st.sending = false; st.progress = '';
-      if ((error as Error).message === SLOT_UNAVAILABLE) { availability.clear(); loadedMonths.clear(); availabilityError = ''; st.time = ''; availabilityConflict = true; go('date'); return; }
+      if ([SLOT_UNAVAILABLE, 'That time is no longer available, please pick another.'].includes((error as Error).message)) { availability.clear(); loadedMonths.clear(); availabilityError = ''; st.time = ''; availabilityConflict = true; go('date'); return; }
       render();
       $('#bk-err').textContent = `Something went wrong. Please call ${D.phone} or try again.`;
     }

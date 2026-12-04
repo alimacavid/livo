@@ -45,7 +45,7 @@ function database(role = "admin") {
       }),
     },
     rpc: async () => ({
-      data: [{ window: "Morning", available: true }],
+      data: [{ session: "Morning", available: true }],
       error: null,
     }),
     from: (table: string) => {
@@ -91,7 +91,7 @@ function database(role = "admin") {
         if (table === "bookings" && op === "insert") {
           return {
             data: { id: job.id },
-            error: { message: "slot_unavailable" },
+            error: { message: "That time is no longer available. Please choose another." },
           };
         }
         const row = table === "staff" ? lead : job;
@@ -221,6 +221,8 @@ Deno.test("failed Twilio call never marks booking as notified", async () => {
 Deno.test("booking rejects unavailable snapshot and atomic race without sending", async () => {
   const payload = {
     kind: "booking",
+    div: "house-cleaning",
+    sub: "regular-cleaning",
     name: "Test",
     email: "test@example.com",
     phone: "+16045550100",
@@ -230,19 +232,23 @@ Deno.test("booking rejects unavailable snapshot and atomic race without sending"
     total: 100,
   };
   const { db } = database();
-  db.rpc = async () => ({ data: [{ window: "Morning", available: false }] });
+  db.rpc = async (name: string, args: any) => {
+    assert(name === "public_session_availability");
+    assert(args.p_service === "house-cleaning/regular-cleaning");
+    return { data: [{ session: "Morning", available: false }] };
+  };
   let response = await bookingHandler(request(payload));
   assert(response.status === 409);
   assert(
     (await response.json()).error ===
-      "That time is no longer available, please pick another.",
+      "That time is no longer available. Please choose another.",
   );
-  db.rpc = async () => ({ data: [{ window: "Morning", available: true }] });
+  db.rpc = async () => ({ data: [{ session: "Morning", available: true }] });
   response = await bookingHandler(request(payload));
   assert(response.status === 409);
   assert(
     (await response.json()).error ===
-      "That time is no longer available, please pick another.",
+      "That time is no longer available. Please choose another.",
   );
 });
 Deno.test("nightly sender accepts only scheduler admin at 7pm and deduplicates daily digest", async () => {
