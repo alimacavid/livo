@@ -14,6 +14,7 @@ export type Application = {
   claimed_skills: string[];
   note: string;
   created_at: string;
+  consent_at?: string;
   ready_at: string | null;
   approved_at: string | null;
   processing_action?: string | null;

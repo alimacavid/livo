@@ -7,13 +7,14 @@ export function attachPhotoCrop(
     maxBytes?: number;
     onStateChange?: () => void;
     onChange?: () => void;
+    allowAdjust?: boolean;
   } = {},
 ) {
   const helpId = "crop-help-" + crypto.randomUUID();
   root.innerHTML =
     `<div class="photo-editor avatar-editor"><img class="person-photo-preview" alt="Selected round avatar" ${
       initial ? "" : "hidden"
-    }/><div data-photo-choices><label class="field">Choose photo<input type="file" data-photo-file accept="image/jpeg,image/png,image/webp"/></label><label class="field">Take photo<input type="file" data-photo-camera accept="image/*" capture="user"/></label></div><section data-crop-controls hidden aria-label="Crop your photo"><h3>Choose your avatar</h3><p id="${helpId}" class="avatar-crop-help">Drag the photo inside the circle. Scroll or pinch to zoom. You can also use the arrows to move it.</p><div class="avatar-crop-workspace"><div class="avatar-crop-stage"><canvas data-photo-canvas width="600" height="600" tabindex="0" role="img" aria-label="Move photo inside the circle; arrow keys move the photo" aria-describedby="${helpId}"></canvas><span class="avatar-crop-mask" aria-hidden="true"></span></div><div class="avatar-crop-preview"><canvas data-avatar-preview width="120" height="120" role="img" aria-label="Live round avatar preview"></canvas><span>Live preview</span></div></div><label class="field avatar-zoom-label">Zoom<span class="avatar-zoom-row"><span aria-hidden="true">−</span><input type="range" data-photo-zoom min="1" max="5" step="0.01" value="1"/><span aria-hidden="true">+</span></span></label><div class="avatar-crop-tools"><button type="button" data-photo-rotate>Rotate 90°</button><div class="avatar-nudge" role="group" aria-label="Move photo"><button type="button" data-photo-move="-1,0" aria-label="Move photo left">←</button><button type="button" data-photo-move="0,-1" aria-label="Move photo up">↑</button><button type="button" data-photo-move="0,1" aria-label="Move photo down">↓</button><button type="button" data-photo-move="1,0" aria-label="Move photo right">→</button></div></div><div class="avatar-crop-actions"><button type="button" data-use-photo>Use photo</button><button type="button" data-choose-another>Choose another</button><button type="button" data-cancel-photo>Cancel</button></div></section><div class="avatar-saved-actions" data-photo-saved-actions><button type="button" data-replace-photo>Replace photo</button><button type="button" data-remove-photo>Remove photo</button></div><p class="photo-status" role="status">Your photo stays on this device until you save the form.</p></div>`;
+    }/><div data-photo-choices><label class="field">Choose photo<input type="file" data-photo-file accept="image/jpeg,image/png,image/webp"/></label><label class="field">Take photo<input type="file" data-photo-camera accept="image/*" capture="user"/></label></div><section data-crop-controls hidden aria-label="Crop your photo"><h3>Choose your avatar</h3><p id="${helpId}" class="avatar-crop-help">Drag the photo inside the circle. Scroll or pinch to zoom. You can also use the arrows to move it.</p><div class="avatar-crop-workspace"><div class="avatar-crop-stage"><canvas data-photo-canvas width="600" height="600" tabindex="0" role="img" aria-label="Move photo inside the circle; arrow keys move the photo" aria-describedby="${helpId}"></canvas><span class="avatar-crop-mask" aria-hidden="true"></span></div><div class="avatar-crop-preview"><canvas data-avatar-preview width="120" height="120" role="img" aria-label="Live round avatar preview"></canvas><span>Live preview</span></div></div><label class="field avatar-zoom-label">Zoom<span class="avatar-zoom-row"><span aria-hidden="true">−</span><input type="range" data-photo-zoom min="1" max="5" step="0.01" value="1"/><span aria-hidden="true">+</span></span></label><div class="avatar-crop-tools"><button type="button" data-photo-rotate>Rotate 90°</button><div class="avatar-nudge" role="group" aria-label="Move photo"><button type="button" data-photo-move="-1,0" aria-label="Move photo left">←</button><button type="button" data-photo-move="0,-1" aria-label="Move photo up">↑</button><button type="button" data-photo-move="0,1" aria-label="Move photo down">↓</button><button type="button" data-photo-move="1,0" aria-label="Move photo right">→</button></div></div><div class="avatar-crop-actions"><button type="button" data-use-photo>Use photo</button><button type="button" data-choose-another>Choose another</button><button type="button" data-cancel-photo>Cancel</button></div></section><div class="avatar-saved-actions" data-photo-saved-actions><button type="button" data-replace-photo>${options.allowAdjust?"Change photo":"Replace photo"}</button>${options.allowAdjust?'<button type="button" data-adjust-photo>Adjust position</button>':""}<button type="button" data-remove-photo>Remove photo</button></div><p class="photo-status" role="status">Your photo stays on this device until you save the form.</p></div>`;
   const preview = root.querySelector<HTMLImageElement>(
       ".person-photo-preview",
     )!,
@@ -78,12 +79,14 @@ export function attachPhotoCrop(
     paint(small);
     zoom.value = String(z);
   };
+  let updateAdjust=()=>{};
   const showPending = (value: boolean) => {
     pending = value;
     controls.hidden = !value;
     choices.hidden = value;
     savedActions.hidden = value;
     preview.hidden = value || !(selected || initial && !removed);
+    updateAdjust();
     options.onStateChange?.();
   };
   const releaseSource = () => {
@@ -147,6 +150,12 @@ export function attachPhotoCrop(
   root.querySelector<HTMLButtonElement>("[data-choose-another]")!.onclick =
     pick;
   root.querySelector<HTMLButtonElement>("[data-replace-photo]")!.onclick = pick;
+  const adjust=root.querySelector<HTMLButtonElement>('[data-adjust-photo]');
+  if(adjust){
+    const update=()=>{adjust.disabled=!(selected||initial&&!removed);};updateAdjust=update;update();
+    root.addEventListener('click',()=>queueMicrotask(update));
+    adjust.onclick=async()=>{const src=selected?localPreview:initial;if(!src||removed)return;adjust.disabled=true;try{const response=await fetch(src);if(!response.ok)throw new Error();const blob=await response.blob();load(new File([blob],'current-photo.jpg',{type:blob.type||'image/jpeg'}));}catch{status.textContent='Could not open the current photo. Close and reopen this person to refresh the photo link.';}finally{update();}};
+  }
   const coords = (event: { clientX: number; clientY: number }) => {
     const rect = canvas.getBoundingClientRect();
     return {
