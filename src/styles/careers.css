@@ -997,3 +997,54 @@
     transition: none!important;
   }
 }
+
+.careers-pay-badge {
+  display: grid;
+  gap: 5px;
+  background: #ffffff14;
+  border: 1px solid #ffffff42;
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin-top: 18px;
+  color: white;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.careers-pay-badge > span {
+  color: #e5dcec;
+  font-size: 11px;
+}
+.careers-pay-badge strong {
+  font-weight: 650;
+}
+.careers-form-pay {
+  display: grid;
+  gap: 4px;
+  padding: 14px 16px;
+  background: #f2f6db;
+  border: 1px solid #e1e9b8;
+  border-radius: 12px;
+  margin: 0 0 22px;
+  color: #34400c;
+  font-size: 12px;
+  line-height: 1.65;
+}
+.careers-form-pay strong {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .08em;
+}
+.careers-form-pay span {
+  font-weight: 600;
+}
+.careers-upload-copy > strong {
+  line-height: 1.65;
+}
+.careers-session-chip {
+  min-width: calc(50% - 8px)!important;
+}
+
+.careers-chips:has(.careers-session-chip) > .careers-quick-chip {
+  flex-basis: 100%;
+}

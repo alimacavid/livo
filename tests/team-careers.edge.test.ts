@@ -412,3 +412,62 @@ Deno.test("VORX ZIP preserves the person ID and available_from date", async () =
   assert(zip.includes('"available_from": "2027-01-04"'));
   assert(zip.includes("available_from"));
 });
+
+Deno.test("worker-shift validation accepts evening/overnight, rejects booking Midday and unanswered toggles", async () => {
+  Deno.env.set("CAREERS_RATE_SALT", "fixture-secret-never-used-live-123456789");
+  for (
+    const change of [
+      { availability: { days: ["Mon"], sessions: ["Midday"] } },
+      { has_vehicle: null },
+      { has_drivers_license: null },
+    ]
+  ) {
+    const m = mock();
+    setClient(m.db);
+    const input = form();
+    input.set("application", JSON.stringify({ ...profile, ...change }));
+    assert((await handleApply(request(input))).status === 400);
+    assert(m.calls.length === 0);
+  }
+  const m = mock();
+  setClient(m.db);
+  const input = form();
+  input.set(
+    "application",
+    JSON.stringify({
+      ...profile,
+      availability: {
+        days: ["Mon"],
+        sessions: ["Morning", "Afternoon", "Evening", "Overnight"],
+      },
+      has_vehicle: false,
+      has_drivers_license: false,
+    }),
+  );
+  assert((await handleApply(request(input))).status === 200);
+  assert(
+    m.calls.find((c) => c.name === "careers_create_draft").args.p_profile
+      .availability.sessions.length === 4,
+  );
+});
+Deno.test("VORX export includes worker hours and maps old Midday to Afternoon", async () => {
+  const m = mock();
+  m.tables.people[0].status = "staff";
+  m.tables.people[0].availability = {
+    days: ["Mon"],
+    sessions: ["Morning", "Midday", "Afternoon"],
+  };
+  setClient(m.db);
+  const response = await handleTeamExport(
+    new Request("https://functions.invalid", {
+      method: "POST",
+      headers: { Authorization: "Bearer fixture" },
+      body: JSON.stringify({ include_applicants: false }),
+    }),
+  );
+  const zip = new TextDecoder().decode(await response.arrayBuffer());
+  assert(zip.includes("worker_shift_hours"));
+  assert(zip.includes("10 pm–6 am"));
+  assert(!zip.includes("Midday"));
+  assert(zip.includes(person));
+});

@@ -24,7 +24,39 @@ export const WORK_DAYS = [
   "Sat",
   "Sun",
 ] as const;
-export const WORK_SESSIONS = ["Morning", "Midday", "Afternoon"] as const;
+// Worker availability only. Customer booking sessions stay in public-sessions/roster-model.
+export const WORK_SESSIONS = [
+  "Morning",
+  "Afternoon",
+  "Evening",
+  "Overnight",
+] as const;
+export const WORK_SHIFT_HOURS: Record<typeof WORK_SESSIONS[number], string> = {
+  Morning: "6 am–12 pm",
+  Afternoon: "12–5 pm",
+  Evening: "5–10 pm",
+  Overnight: "10 pm–6 am",
+};
+export const WORK_SHIFT_HINT =
+  "Kitchen, restaurant and office cleaning often happens in the evening or overnight.";
+export function workerAvailability(value?: Availability | null): Availability {
+  return {
+    days: [...(value?.days || [])],
+    sessions: [
+      ...new Set(
+        (value?.sessions || []).map((session) =>
+          session === "Midday" ? "Afternoon" : session
+        ),
+      ),
+    ],
+  };
+}
+export function workerShiftLabel(session: string) {
+  const name = session === "Midday" ? "Afternoon" : session;
+  return name in WORK_SHIFT_HOURS
+    ? name + " · " + WORK_SHIFT_HOURS[name as keyof typeof WORK_SHIFT_HOURS]
+    : name;
+}
 export const APPLICATION_CONSENT =
   "LIVO will store your application, resume and photo to review your application. We delete it on request or if you're not hired within 12 months.";
 export const CONSENT_VERSION = "careers-2026-12-v1";
@@ -82,7 +114,7 @@ export function validAvailability(
   if (!value || typeof value !== "object") return false;
   const a = value as Availability;
   return Array.isArray(a.days) && Array.isArray(a.sessions) &&
-    a.days.length <= 7 && a.sessions.length <= 3 &&
+    a.days.length <= 7 && a.sessions.length <= WORK_SESSIONS.length &&
     a.days.every((d) => WORK_DAYS.includes(d as any)) &&
     a.sessions.every((s) => WORK_SESSIONS.includes(s as any)) &&
     (!required || (a.days.length > 0 && a.sessions.length > 0));
@@ -109,12 +141,16 @@ export function validateApplication(
     input.skills.some((id) => !TEAM_SKILLS.some((s) => s.id === id))
   ) throw new Error("Choose valid LIVO skills.");
   if (!validAvailability(input.availability, true)) {
-    throw new Error("Choose at least one day and one session.");
+    throw new Error("Choose at least one day and one worker shift.");
   }
   if (
     typeof input.has_vehicle !== "boolean" ||
     typeof input.has_drivers_license !== "boolean"
-  ) throw new Error("Check your vehicle and licence answers.");
+  ) {
+    throw new Error(
+      "Please choose Yes or No for vehicle and driver’s licence.",
+    );
+  }
   if (typeof input.note !== "string" || input.note.length > 2000) {
     throw new Error("Keep your note under 2,000 characters.");
   }

@@ -26,7 +26,10 @@ const selections = {
     days: new Set<string>(),
     sessions: new Set<string>(),
   },
-  answers = { has_vehicle: false, has_drivers_license: false };
+  answers: {
+    has_vehicle: boolean | null;
+    has_drivers_license: boolean | null;
+  } = { has_vehicle: null, has_drivers_license: null };
 let step = 0,
   startChoice = "",
   requestId = crypto.randomUUID(),
@@ -307,7 +310,12 @@ function validateStep(value: number) {
       throw new Error("Choose at least one day you can work.");
     }
     if (!selections.sessions.size) {
-      throw new Error("Choose at least one session.");
+      throw new Error("Choose at least one shift.");
+    }
+    if (answers.has_vehicle === null || answers.has_drivers_license === null) {
+      throw new Error(
+        "Please choose Yes or No for both vehicle and driver’s licence.",
+      );
     }
     const note = form.querySelector<HTMLTextAreaElement>("[name=note]")!;
     if (!note.reportValidity()) throw new Error(note.validationMessage);
@@ -361,7 +369,8 @@ form.onsubmit = async (event) => {
         days: [...selections.days],
         sessions: [...selections.sessions],
       },
-      ...answers,
+      has_vehicle: answers.has_vehicle!,
+      has_drivers_license: answers.has_drivers_license!,
       available_from: startDate(),
       note: String(fields.get("note") || ""),
       consent: fields.has("consent"),

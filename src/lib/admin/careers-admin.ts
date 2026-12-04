@@ -3,6 +3,8 @@ import {
   peopleCsv,
   TEAM_SCHEMA_VERSION,
   TEAM_SKILLS,
+  WORK_SHIFT_HOURS,
+  workerAvailability,
 } from "../../../supabase/functions/_shared/team-schema";
 import { zipStream } from "../../../supabase/functions/_shared/team-zip";
 import type { Person, Roster } from "./roster-model";
@@ -113,8 +115,8 @@ export async function exportTeam(state: Roster, includeApplicants: boolean) {
       source: p.source || "livo_staff",
       email: p.email || "",
       city: p.city || "",
-      available_from:p.available_from||null,
-      availability: p.availability || { days: [], sessions: [] },
+      available_from: p.available_from || null,
+      availability: workerAvailability(p.availability),
       has_vehicle: !!p.has_vehicle,
       has_drivers_license: !!p.has_drivers_license,
       photo_file: p.photo_url?.startsWith("data:image/")
@@ -146,7 +148,11 @@ export async function exportTeam(state: Roster, includeApplicants: boolean) {
           name: "people.json",
           data: encode(
             JSON.stringify(
-              { schema_version: TEAM_SCHEMA_VERSION, people },
+              {
+                schema_version: TEAM_SCHEMA_VERSION,
+                worker_shift_hours: WORK_SHIFT_HOURS,
+                people,
+              },
               null,
               2,
             ),

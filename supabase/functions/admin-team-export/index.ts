@@ -4,6 +4,8 @@ import {
   type PortablePerson,
   TEAM_SCHEMA_VERSION,
   TEAM_SKILLS,
+  WORK_SHIFT_HOURS,
+  workerAvailability,
 } from "../_shared/team-schema.ts";
 import { type ZipEntry, zipStream } from "../_shared/team-zip.ts";
 export async function handleTeamExport(req: Request) {
@@ -91,7 +93,7 @@ export async function handleTeamExport(req: Request) {
           }))
           : verified,
         available_from: person.available_from || null,
-        availability: person.availability || { days: [], sessions: [] },
+        availability: workerAvailability(person.availability),
         has_vehicle: !!person.has_vehicle,
         has_drivers_license: !!person.has_drivers_license,
         photo_file: filename,
@@ -106,6 +108,7 @@ export async function handleTeamExport(req: Request) {
             {
               schema_version: TEAM_SCHEMA_VERSION,
               exported_at: new Date().toISOString(),
+              worker_shift_hours: WORK_SHIFT_HOURS,
               people: records,
             },
             null,

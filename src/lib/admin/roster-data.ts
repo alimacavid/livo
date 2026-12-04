@@ -1,3 +1,4 @@
+import {workerAvailability} from "../../../supabase/functions/_shared/team-schema";
 import {validateLockDates,lockBatches,type BulkLockPlan} from "./bulk-lock";
 import {lockScopeServices} from "./lock-scope";
 import { db, demo, guard, load, updateBooking } from "./data";
@@ -48,6 +49,7 @@ export async function loadRoster(): Promise<Roster> {
       state.blocks = state.blocks.filter((b) =>
         ["Morning", "Midday", "Afternoon"].includes(b.session)
       );
+      state.people.forEach(p=>p.availability=workerAvailability(p.availability));
       return state;
     }
     const data = await load();
@@ -125,6 +127,7 @@ export async function loadRoster(): Promise<Roster> {
   return {
     people: people.map((p) => ({
       ...p,
+      availability:workerAvailability(p.availability),
       skills: skills.filter((s) => s.person_id === p.id).map((s) =>
         s.skill_id
       ),

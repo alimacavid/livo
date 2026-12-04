@@ -35,14 +35,14 @@ test("application requires consent, real availability and known skills", () => {
     const change of [
       { consent: false },
       { availability: { days: [], sessions: ["Morning"] } },
-      { availability: { days: ["Mon"], sessions: ["Evening"] } },
+      { availability: { days: ["Mon"], sessions: ["Midday"] } },
       { skills: ["unknown"] },
       { email: "invalid" },
       { phone: "123" },
     ]
   ) assert.throws(() => validateApplication({ ...application, ...change }));
   assert.equal(
-    validAvailability({ days: ["Mon"], sessions: ["Midday"] }, true),
+    validAvailability({ days: ["Mon"], sessions: ["Evening"] }, true),
     true,
   );
 });
