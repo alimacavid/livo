@@ -1,3 +1,4 @@
+import {phoneControl} from "./phone-control";
 import {applications,applicationAction,applicantSkills,exportTeam,type Application} from "./careers-admin";
 import {attachPhotoCrop} from "./photo-crop";
 import {TEAM_SOURCES,WORK_DAYS,WORK_SESSIONS,WORK_SHIFT_HINT,workerAvailability,workerShiftLabel} from "../../../supabase/functions/_shared/team-schema";
@@ -220,14 +221,10 @@ export async function renderPeople() {
       }</div><button id="export-team">Export team</button><button id="skill-settings">Skill settings</button><button class="new-booking" id="add-person">+ Add person</button></div><label class="field people-search-field">Search people<input id="people-search" type="search" placeholder="Name, phone or skill" value="${esc(peopleQuery)}"/></label><p id="people-search-count" class="muted" role="status"></p><div class="people-grid">${
         shown.map((p) =>
           `<article class="person-card ${
-            p.active ? "" : "person-off"
-          }" data-person-card="${esc(p.id)}"><div class="person-card-head">${
+            p.active || p.status==="applicant" ? "" : "person-off"
+          }" data-person-card="${esc(p.id)}"><button type="button" class="person-card-hit" data-open-person="${esc(p.id)}" aria-label="${p.status==="applicant"?"Review applicant":"Edit person"} ${esc(p.name)}"></button><div class="person-card-head">${
             avatar(p)
-          }<div><h2>${esc(p.name)}</h2><p>${p.status==="applicant"?"Applicant":p.role} · <a href="tel:${
-            esc(p.phone)
-          }">${
-            esc(p.phone)
-          }</a></p><small class="person-source">Source: ${esc(TEAM_SOURCES[p.source||"livo_staff"])}${p.status==="staff"&&p.source==="careers_page"&&!p.skills.length?" · LIVO training needed":""}</small></div><button class="person-switch" ${p.status==="applicant"?"hidden":""} role="switch" aria-checked="${p.active}" aria-label="Active status for ${
+          }<div><h2>${esc(p.name)}</h2>${p.status==="applicant"?'<span class="person-applicant-badge">Applicant</span>':''}<p>${p.status==="applicant"?'':esc(p.role)+' · '}${phoneControl(p.phone,p.name)}</p><small class="person-source">Source: ${esc(TEAM_SOURCES[p.source||"livo_staff"])}${p.status==="staff"&&p.source==="careers_page"&&!p.skills.length?" · LIVO training needed":""}</small></div><button class="person-switch" ${p.status==="applicant"?"hidden":""} role="switch" aria-checked="${p.active}" aria-label="Active status for ${
             esc(p.name)
           }" data-toggle-person="${
             esc(p.id)
@@ -240,7 +237,7 @@ export async function renderPeople() {
             daysWorked(state, p.id, localParts().date)
           } day${daysWorked(state,p.id,localParts().date)===1?"":"s"} worked</span><button class="text-action" data-edit-person="${
             esc(p.id)
-          }">${p.status==="applicant"?"Review application":"Edit"}<span class="sr-only"> ${
+          }">${p.status==="applicant"?"Review":"Edit"}<span class="sr-only"> ${
             esc(p.name)
           }</span></button></footer></article>`
         ).join("") || '<p class="empty">No people in this filter.</p>'
@@ -265,10 +262,10 @@ export async function renderPeople() {
     document.getElementById("skill-settings")!.onclick = () => skillSettings(state);
     document.getElementById("add-person")!.onclick = () => editPerson();
     document.getElementById("export-team")!.onclick=()=>{const el=panel("Export team",`<p>Downloads people.json, people.csv and private team photos in a ZIP. IDs and training dates are preserved for VORX.</p><label class="check"><input type="checkbox" id="export-applicants"/> Include applicants (unverified skills)</label><button class="primary" id="download-team">Download ZIP</button>`);el.querySelector<HTMLButtonElement>("#download-team")!.onclick=e=>void run(e.currentTarget as HTMLElement,()=>exportTeam(state,el.querySelector<HTMLInputElement>("#export-applicants")!.checked),"Export downloaded. Keep this file private.");};
-    root().querySelectorAll<HTMLButtonElement>("[data-edit-person]").forEach(
+    root().querySelectorAll<HTMLButtonElement>("[data-edit-person],[data-open-person]").forEach(
       (b) =>
         b.onclick = () =>
-          {const person=state.people.find(p=>p.id===b.dataset.editPerson)!;if(person.status==="applicant")reviewApplicant(person,apps.find(a=>a.person_id===person.id)!);else editPerson(person);},
+          {const person=state.people.find(p=>p.id===(b.dataset.editPerson||b.dataset.openPerson))!;if(person.status==="applicant")reviewApplicant(person,apps.find(a=>a.person_id===person.id)!);else editPerson(person);},
     );
     root().querySelectorAll<HTMLButtonElement>("[data-toggle-person]").forEach(
       (b) =>
@@ -286,7 +283,7 @@ export async function renderPeople() {
 }
 function reviewApplicant(person:Person,app:Application){
  const requestId=crypto.randomUUID();
- const el=panel('Application · '+person.name,`<p><strong>Applicant</strong> · Source: Careers page</p><p>${esc(person.phone)} · ${esc(person.email)} · ${esc(person.city)}</p><h3>Claimed skills</h3><p>${esc(applicantSkills(app)||'None selected')} — not verified</p><h3>Available from</h3><p>${esc(person.available_from||"Not specified")}</p><h3>Availability</h3><p>${esc(person.availability?.days.join(', '))}<br/>${esc(workerAvailability(person.availability).sessions.map(workerShiftLabel).join(', '))}</p><p>Vehicle: ${person.has_vehicle?'Yes':'No'} · Driver’s licence: ${person.has_drivers_license?'Yes':'No'}</p><p class="application-note">${esc(app.note)}</p><div class="actions"><button type="button" data-app-files>View private resume / photo</button><button type="button" class="primary" data-app-approve>Approve → Crew</button><button type="button" data-app-reject>Reject and delete</button></div><div data-app-links></div><p class="muted">Approving keeps this person’s ID. They stay Off until LIVO training dates are recorded. Rejecting deletes the application and its private files.</p>`);
+ const el=panel('Application · '+person.name,`<p><strong>Applicant</strong> · Source: Careers page</p><p>${phoneControl(person.phone,person.name)} · ${esc(person.email)} · ${esc(person.city)}</p><h3>Claimed skills</h3><p>${esc(applicantSkills(app)||'None selected')} — not verified</p><h3>Available from</h3><p>${esc(person.available_from||"Not specified")}</p><h3>Availability</h3><p>${esc(person.availability?.days.join(', '))}<br/>${esc(workerAvailability(person.availability).sessions.map(workerShiftLabel).join(', '))}</p><p>Vehicle: ${person.has_vehicle?'Yes':'No'} · Driver’s licence: ${person.has_drivers_license?'Yes':'No'}</p><p class="application-note">${esc(app.note)}</p><div class="actions"><button type="button" data-app-files>View private resume / photo</button><button type="button" class="primary" data-app-approve>Approve → Crew</button><button type="button" data-app-reject>Reject and delete</button></div><div data-app-links></div><p class="muted">Approving keeps this person’s ID. They stay Off until LIVO training dates are recorded. Rejecting deletes the application and its private files.</p>`);
  el.querySelector<HTMLButtonElement>('[data-app-files]')!.onclick=e=>void run(el,async()=>{const result=await applicationAction(app,'view',requestId),target=el.querySelector('[data-app-links]')!;target.replaceChildren();if(result.demo){target.textContent='Fixture only: no live private files are opened.';return;}for(const [key,url] of Object.entries(result.links)){if(typeof url!=='string')continue;const a=document.createElement('a');a.href=url;a.target='_blank';a.rel='noopener';a.textContent=key==='resume'?'Open resume':'Open photo';target.append(a,document.createElement('br'));} },'Private links expire in 5 minutes.');
  el.querySelector<HTMLButtonElement>('[data-app-approve]')!.onclick=e=>void run(el,async()=>{await applicationAction(app,'approve',requestId);el.close();await renderPeople();},'Approved, awaiting training.');
  el.querySelector<HTMLButtonElement>('[data-app-reject]')!.onclick=e=>{if(!confirm('Reject this application and permanently delete its private files?'))return;void run(el,async()=>{await applicationAction(app,'reject',requestId);el.close();await renderPeople();});};

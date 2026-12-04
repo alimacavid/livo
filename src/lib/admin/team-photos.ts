@@ -1,3 +1,4 @@
+import {phoneControl} from "./phone-control";
 import { type Booking } from "./model";
 import type { Person, Roster } from "./roster-model";
 const esc = (value: unknown) =>
@@ -54,10 +55,9 @@ export function setPhotoRoster(value: Roster) {
     for (const person of people) {
       const row = document.createElement("p"),
         name = document.createElement("strong"),
-        phone = document.createElement("a");
+        phone = document.createElement("span");
       name.textContent = person.name;
-      phone.href = "tel:" + person.phone;
-      phone.textContent = person.phone;
+      phone.innerHTML = phoneControl(person.phone,person.name);
       row.append(name, document.createElement("br"), phone);
       dialog.append(row);
     }
