@@ -3,7 +3,11 @@ import "../styles/photo-crop.css";
 export function attachPhotoCrop(
   root: HTMLElement,
   initial?: string,
-  options: { maxBytes?: number; onChange?: () => void } = {},
+  options: {
+    maxBytes?: number;
+    onStateChange?: () => void;
+    onChange?: () => void;
+  } = {},
 ) {
   const helpId = "crop-help-" + crypto.randomUUID();
   root.innerHTML =
@@ -80,6 +84,7 @@ export function attachPhotoCrop(
     choices.hidden = value;
     savedActions.hidden = value;
     preview.hidden = value || !(selected || initial && !removed);
+    options.onStateChange?.();
   };
   const releaseSource = () => {
     if (objectUrl) {
@@ -303,6 +308,10 @@ export function attachPhotoCrop(
     canvas.removeEventListener("wheel", wheel);
   };
   return {
+    choose: load,
+    get isPending() {
+      return pending;
+    },
     get file() {
       if (pending) {
         throw new Error(

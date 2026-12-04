@@ -367,3 +367,48 @@ Deno.test("admin alerts use the existing sender and SMS remains <=160 chars", as
     ) Deno.env.delete(name);
   }
 });
+
+Deno.test("careers validates start dates before any write and forwards a valid date", async () => {
+  const { careersToday, careersDatePlus } = await import(
+    "../supabase/functions/_shared/careers-start.ts"
+  );
+  Deno.env.set("CAREERS_RATE_SALT", "fixture-secret-never-used-live-123456789");
+  const m = mock();
+  setClient(m.db);
+  const invalid = form();
+  invalid.set(
+    "application",
+    JSON.stringify({ ...profile, available_from: "2027-02-31" }),
+  );
+  assert((await handleApply(request(invalid))).status === 400);
+  assert(m.calls.length === 0);
+  const date = careersDatePlus(careersToday(), 14), valid = form();
+  valid.set(
+    "application",
+    JSON.stringify({ ...profile, available_from: date }),
+  );
+  const response = await handleApply(request(valid));
+  assert(response.status === 200, await response.clone().text());
+  assert(
+    m.calls.find((c) => c.name === "careers_create_draft").args.p_profile
+      .available_from === date,
+  );
+});
+
+Deno.test("VORX ZIP preserves the person ID and available_from date", async () => {
+  const m = mock();
+  m.tables.people[0].status = "staff";
+  m.tables.people[0].available_from = "2027-01-04";
+  setClient(m.db);
+  const response = await handleTeamExport(
+    new Request("https://functions.invalid", {
+      method: "POST",
+      headers: { Authorization: "Bearer fixture" },
+      body: JSON.stringify({ include_applicants: false }),
+    }),
+  );
+  const zip = new TextDecoder().decode(await response.arrayBuffer());
+  assert(zip.includes(person));
+  assert(zip.includes('"available_from": "2027-01-04"'));
+  assert(zip.includes("available_from"));
+});

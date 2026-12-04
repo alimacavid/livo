@@ -1,3 +1,4 @@
+import { careersToday } from "../_shared/careers-start.ts";
 import {
   allowedCareersOrigin,
   boundedForm,
@@ -30,6 +31,7 @@ export async function handleApply(req: Request) {
     }
     const input = validateApplication(
       JSON.parse(String(form.get("application") || "{}")),
+      careersToday(),
     );
     const resume = form.get("resume"), photo = form.get("photo");
     if (!(resume instanceof File)) {

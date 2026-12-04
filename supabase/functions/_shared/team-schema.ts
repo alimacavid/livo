@@ -1,3 +1,4 @@
+import { careersToday, validateAvailableFrom } from "./careers-start.ts";
 // Portable team contract. Preserve person UUIDs and skill IDs when moving to VORX.
 export const TEAM_SCHEMA_VERSION = "team.v1";
 export const TEAM_SOURCES = {
@@ -45,6 +46,7 @@ export type PortablePerson = {
     trained_on: string | null;
     verified: boolean;
   }[];
+  available_from?: string | null;
   availability: Availability;
   has_vehicle: boolean;
   has_drivers_license: boolean;
@@ -56,6 +58,7 @@ export type ApplicationInput = {
   email: string;
   city: string;
   skills: string[];
+  available_from?: string | null;
   availability: Availability;
   has_vehicle: boolean;
   has_drivers_license: boolean;
@@ -84,7 +87,10 @@ export function validAvailability(
     a.sessions.every((s) => WORK_SESSIONS.includes(s as any)) &&
     (!required || (a.days.length > 0 && a.sessions.length > 0));
 }
-export function validateApplication(input: ApplicationInput) {
+export function validateApplication(
+  input: ApplicationInput,
+  today = careersToday(),
+) {
   if (!input.name?.trim() || input.name.trim().length > 120) {
     throw new Error("Enter your name (up to 120 characters).");
   }
@@ -117,6 +123,10 @@ export function validateApplication(input: ApplicationInput) {
   }
   return {
     ...input,
+    // Preserve legacy payload shape so unchanged retries keep their existing hash.
+    ...(input.available_from === undefined
+      ? {}
+      : { available_from: validateAvailableFrom(input.available_from, today) }),
     name: input.name.trim(),
     phone: applicationPhone(input.phone),
     email: input.email.trim().toLowerCase(),
@@ -145,6 +155,7 @@ export function peopleCsv(people: PortablePerson[]) {
     "active",
     "skills",
     "availability",
+    "available_from",
   ];
   return "\uFEFF" + [
     fields,

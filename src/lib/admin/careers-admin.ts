@@ -113,6 +113,7 @@ export async function exportTeam(state: Roster, includeApplicants: boolean) {
       source: p.source || "livo_staff",
       email: p.email || "",
       city: p.city || "",
+      available_from:p.available_from||null,
       availability: p.availability || { days: [], sessions: [] },
       has_vehicle: !!p.has_vehicle,
       has_drivers_license: !!p.has_drivers_license,

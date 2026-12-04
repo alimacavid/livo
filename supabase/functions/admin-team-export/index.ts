@@ -90,6 +90,7 @@ export async function handleTeamExport(req: Request) {
             verified: false,
           }))
           : verified,
+        available_from: person.available_from || null,
         availability: person.availability || { days: [], sessions: [] },
         has_vehicle: !!person.has_vehicle,
         has_drivers_license: !!person.has_drivers_license,

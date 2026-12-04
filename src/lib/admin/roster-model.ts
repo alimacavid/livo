@@ -15,6 +15,7 @@ export type Person = {
   city?: string;
   status?: 'staff' | 'applicant';
   source?: 'livo_staff' | 'careers_page' | 'vorx';
+  available_from?: string | null;
   availability?: {days:string[];sessions:string[]};
   has_vehicle?: boolean;
   has_drivers_license?: boolean;
