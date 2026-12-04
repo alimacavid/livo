@@ -19,7 +19,8 @@ for(const width of [1440,390]){
  await page.getByRole('button',{name:'Cancelled',exact:true}).click();await page.locator('#select-all-past').check();await page.locator('#archive-selected').click();
  await page.getByRole('button',{name:'Archive',exact:true}).click();await page.waitForSelector('#archive-search:not([hidden])');
  assert.equal(await page.locator('#results article').count(),3);
- await page.locator('#archive-search').fill('Alex');assert.equal(await page.locator('#results article').count(),1);
+ await page.locator('#archive-search').fill('Alex');await page.waitForFunction(()=>document.querySelectorAll('#results article').length===1);assert.equal(await page.locator('#results article').count(),1);
+ await page.locator('#archive-search').press('Escape');
  const [download]=await Promise.all([page.waitForEvent('download'),page.locator('#export-archive').click()]);
  const csv=fs.readFileSync(await download.path(),'utf8');assert(csv.includes('Alex Example'));assert(!csv.includes('Bea Example'));assert(csv.includes('"date","customer","service","total","status","paid"'));
  await page.locator('#archive-search').fill('');
