@@ -13,11 +13,11 @@ for(const width of [1280,390]) {
  sessionStorage.setItem('b1-fixture','1');});
  const p=await c.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));await p.clock.setFixedTime(new Date('2026-12-04T20:00:00Z'));
  const check=async()=>{await p.waitForTimeout(700);await p.addScriptTag({content:fs.readFileSync('../audit-axe.min.js','utf8')});const result=await p.evaluate(async()=>({overflow:document.documentElement.scrollWidth>innerWidth,violations:(await axe.run(document,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}})).violations.map(v=>({id:v.id,targets:v.nodes.map(n=>n.target)}))}));assert(!result.overflow);assert.deepEqual(result.violations,[]);};
- const schedule=async()=>{await p.goto(base+'/admin/schedule/?date=2026-12-17&view=week&demo=1');await p.waitForSelector('[data-lock-cell="2026-12-17"]');};
+ const schedule=async()=>{await p.goto(base+'/admin/schedule/?date=2026-12-17&view=week&demo=1');await p.addStyleTag({content:'[data-netlify-deploy-id]{display:none!important}'});await p.waitForSelector('[data-lock-cell="2026-12-17"]');};
  await schedule();await p.locator('[data-lock-cell="2026-12-17"][data-lock-session=Morning]').click();
  await p.locator('[name=lock_service]').selectOption('house-cleaning/regular-cleaning');await p.locator('[name=private_note]').fill('PRIVATE: staff meeting');await p.getByRole('button',{name:'Lock session',exact:true}).click();await p.waitForSelector('dialog',{state:'detached'});
  await p.locator('[data-lock-day="2026-12-18"]').click();await p.getByRole('button',{name:'Lock',exact:true}).click();await p.locator('[data-confirm-bulk]').click();await p.waitForSelector('dialog',{state:'detached'});
- const resume=async(div='house-cleaning',sub='regular-cleaning',date='2026-12-17',time='Midday')=>{await p.evaluate(({div,sub,date,time})=>sessionStorage.setItem('livo-book-resume',JSON.stringify({seg:'residential',div,sub,tier:'1bed',fullBathrooms:1,halfBathrooms:0,date,time,save:false,c:{name:'Example Customer',phone:'6045550199',email:'example@example.com',city:'Coquitlam',address:'100 Example St'}})),{div,sub,date,time});await p.goto(base+'/book?resume=1');await p.waitForSelector('#c-name');await p.locator('#bk-back').click();await p.waitForSelector('[data-time]');};
+ const resume=async(div='house-cleaning',sub='regular-cleaning',date='2026-12-17',time='Midday')=>{await p.evaluate(({div,sub,date,time})=>sessionStorage.setItem('livo-book-resume',JSON.stringify({seg:'residential',div,sub,tier:'1bed',fullBathrooms:1,halfBathrooms:0,date,time,save:false,c:{name:'Example Customer',phone:'6045550199',email:'example@example.com',city:'Coquitlam',address:'100 Example St'}})),{div,sub,date,time});await p.goto(base+'/book?resume=1');await p.addStyleTag({content:'[data-netlify-deploy-id]{display:none!important}'});await p.waitForSelector('#c-name');await p.locator('#bk-back').click();await p.waitForSelector('[data-time]');};
  await resume();await p.waitForFunction(()=>!document.querySelector('[data-time=Midday]').disabled);
  assert(await p.locator('[data-time=Morning]').isDisabled());assert((await p.locator('[data-time=Morning]').innerText()).includes('Unavailable'));
  assert.equal(await p.locator('[data-time=Evening]').count(),0);assert(!(await p.locator('#bk-view').innerText()).includes('PRIVATE'));
@@ -33,6 +33,3 @@ for(const width of [1280,390]) {
  await resume();await p.waitForFunction(()=>!document.querySelector('[data-time=Morning]').disabled);
  assert.deepEqual(errors,[]);console.log('PASS',width,'admin service/day locks, public unavailable/day disabled, privacy, Airbnb mapping, unlock, axe and overflow');await c.close();
 }await browser.close();})().catch(e=>{console.error(e);process.exit(1)});
-
-
-
