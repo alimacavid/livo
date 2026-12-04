@@ -1,3 +1,4 @@
+import {displaySessions,serviceMissing,matchesServiceFilter,monthDates,shiftMonth} from "./board-display";
 import {autoDayPlan} from "./auto-day-plan";
 import { adminHref, load } from "./data";
 import {
@@ -137,27 +138,21 @@ let peopleFilter = "all",
   chosenDate = new URLSearchParams(location.search).get("date") ||
     localParts().date;
 if (!/^\d{4}-\d{2}-\d{2}$/.test(chosenDate)) chosenDate = localParts().date;
-let scheduleView = "day", serviceFilter = "", teamUpView = new URLSearchParams(location.search).get("view")==="week"?"week":"day";
+let scheduleView = ["week","month"].includes(new URLSearchParams(location.search).get("view")||"")?new URLSearchParams(location.search).get("view")!:"day", serviceFilter = "", teamUpView = new URLSearchParams(location.search).get("view")==="week"?"week":"day";
 const weekMode=()=>document.body.dataset.page==="team-up"?teamUpView==="week":scheduleView==="week";
 const mobile = matchMedia("(max-width:760px)");
 mobile.addEventListener("change", () => {
   if (document.body.dataset.page === "schedule") void renderSchedule();
 });
 function dateControls() {
-  return `<div class="roster-date"><button type="button" data-date-shift="-1" aria-label="Previous ${
-    weekMode()
-      ? "week"
-      : "day"
-  }">‹</button><label class="sr-only" for="roster-date">Roster date</label><input id="roster-date" type="date" value="${chosenDate}"/><button type="button" data-date-shift="1" aria-label="Next ${
-    weekMode()
-      ? "week"
-      : "day"
-  }">›</button><button type="button" data-date-today>Today</button></div>`;
+ const month=document.body.dataset.page==="schedule" && scheduleView==="month",period=month?"month":weekMode()?"week":"day";
+ return `<div class="roster-date"><button type="button" data-date-shift="-1" aria-label="Previous ${period}">${period==="day"?"‹":"Previous "+period}</button><label class="sr-only" for="roster-date">Roster date</label><input id="roster-date" type="date" value="${chosenDate}"/><button type="button" data-date-shift="1" aria-label="Next ${period}">${period==="day"?"›":"Next "+period}</button><button type="button" data-date-today>${period==="day"?"Today":"This "+period}</button></div>`;
 }
 function bindDate(refresh: () => Promise<void>) {
   root().querySelectorAll<HTMLButtonElement>("[data-date-shift]").forEach((b) =>
     b.onclick = () => {
-      chosenDate = datePlus(
+      if(document.body.dataset.page==="schedule" && scheduleView==="month")chosenDate=shiftMonth(chosenDate,Number(b.dataset.dateShift));
+      else chosenDate = datePlus(
         chosenDate,
         Number(b.dataset.dateShift) *
           (weekMode()
@@ -397,15 +392,18 @@ function movePanel(person: Person, state: Roster) {
   };
 }
 
+function missingServiceTag(job:Booking) {
+ return serviceMissing(job,ROSTER_SERVICES)?`<a class="service-missing-tag" href="${esc(adminHref("/admin/bookings/detail?id="+encodeURIComponent(job.id)))}">Service missing – edit booking</a>`:"";
+}
 function lockedSession(state:Roster,date:string,session:Session) {
  const teams=state.daily.filter(t=>t.date===date);
  return state.blocks.some(b=>b.date===date && b.session===session && b.team_id===null && b.blocked) ||
    (teams.length>0 && teams.every(t=>teamBlocked(state,date,t.team_id,session)));
 }
 function teamDayBoard(state:Roster,jobs:Booking[],card:(b:Booking)=>string,empty:string) {
- const waiting=jobs.filter(b=>!sessionOf(b));
+ const waiting=jobs.filter(b=>!displaySessions(b).length);
  return `<section class="team-day-board"><h2>Jobs for ${esc(nice(chosenDate))}</h2>${!jobs.length?empty:""}${waiting.length?`<div class="day-needs-time"><h3>Needs a time / old windows</h3>${waiting.map(card).join("")}</div>`:""}<div class="day-session-columns">${SESSIONS.map(session=>{
- const booked=jobs.filter(b=>occupiedSessions(b).includes(session));
+ const booked=jobs.filter(b=>displaySessions(b).includes(session));
  const locked=lockedSession(state,chosenDate,session);
  return `<section class="day-session-column ${locked?"session-locked":""}"><h3>${session}<small>${SESSION_HOURS[session]}</small></h3>${locked?'<p class="locked-label">Locked</p>':""}${booked.map(card).join("") || (!locked?'<p class="muted">Open</p>':"")}</section>`;
  }).join("")}</div></section>`;
@@ -413,9 +411,20 @@ function teamDayBoard(state:Roster,jobs:Booking[],card:(b:Booking)=>string,empty
 function weekTable(state:Roster,jobs:Booking[]) {
  const dates=Array.from({length:7},(_,i)=>datePlus(monday(chosenDate),i));
  return `<div class="week-board panel"><table><caption>Week of ${esc(nice(dates[0]))}</caption><thead><tr><th scope="col">Day</th>${SESSIONS.map(s=>`<th scope="col">${s}<small>${SESSION_HOURS[s]}</small></th>`).join("")}</tr></thead><tbody>${dates.map(date=>`<tr><th scope="row">${esc(nice(date))}</th>${SESSIONS.map(session=>{
- const booked=jobs.filter(b=>b.kind==="booking" && b.status!=="cancelled" && b.visit_date===date && occupiedSessions(b).includes(session)),locked=lockedSession(state,date,session);
- return `<td class="${locked?"session-locked":""}"><a href="${esc(adminHref("/admin/team-up?date="+date))}" aria-label="${esc(nice(date)+" "+session+" · Open Team-up")}">${locked?'<strong class="locked-label">Locked</strong>':""}${booked.map(b=>`<span class="week-job service-${esc(service(serviceOf(b,ROSTER_SERVICES)||"")?.division || "other")}"><strong>${esc(b.customer_name)}</strong><span>${esc(service(serviceOf(b,ROSTER_SERVICES)||"")?.name || bookingServiceName(b))}</span></span>`).join("") || (!locked?"<span>Open</span>":"")}</a></td>`;
- }).join("")}</tr>`).join("")}</tbody></table></div>`;
+ const booked=jobs.filter(b=>b.kind==="booking" && b.status!=="cancelled" && b.visit_date===date && displaySessions(b).includes(session)),locked=lockedSession(state,date,session);
+ return `<td class="${locked?"session-locked":""}"><a href="${esc(adminHref("/admin/team-up?date="+date))}" aria-label="${esc(nice(date)+" "+session+" · Open Team-up")}">${locked?'<strong class="locked-label">Locked</strong>':""}${booked.map(b=>`<span class="week-job service-${esc(service(serviceOf(b,ROSTER_SERVICES)||"")?.division || "other")}"><strong>${esc(b.customer_name)}</strong><span>${esc(service(serviceOf(b,ROSTER_SERVICES)||"")?.name || bookingServiceName(b))}</span></span>`).join("") || (!locked?"<span>Open</span>":"")}</a>${booked.map(missingServiceTag).join("")}</td>`;
+ }).join("")}</tr>`).join("")}</tbody></table>${jobs.filter(b=>dates.includes(b.visit_date) && b.kind==="booking" && b.status!=="cancelled" && !displaySessions(b).length).map(b=>`<div class="week-unscheduled"><strong>${esc(b.customer_name)}</strong> · ${esc(b.visit_date)} · ${esc(sessionLabel(b))}${missingServiceTag(b)}</div>`).join("")}</div>`;
+}
+
+function monthBoard(state:Roster,jobs:Booking[]) {
+ const dates=monthDates(chosenDate);
+ return `<section class="month-board panel"><h2>${esc(new Date(chosenDate.slice(0,7)+"-01T12:00:00Z").toLocaleDateString("en-CA",{timeZone:"UTC",month:"long",year:"numeric"}))}</h2><div class="month-weekdays">${["Mon","Tue","Wed","Thu","Fri","Sat","Sun"].map(d=>`<span>${d}</span>`).join("")}</div><div class="month-days">${dates.map(date=>{
+ const dayJobs=jobs.filter(b=>b.kind==="booking" && b.status!=="cancelled" && b.visit_date===date);
+ return `<button type="button" data-month-day="${date}" class="month-day ${date.slice(0,7)!==chosenDate.slice(0,7)?"outside-month":""}" aria-label="${esc(nice(date)+" · Open Day view")}"><strong>${Number(date.slice(8))}</strong>${SESSIONS.map(session=>{
+ const booked=dayJobs.filter(b=>displaySessions(b).includes(session)),locked=lockedSession(state,date,session);
+ return `<span class="month-session ${locked?"month-locked":booked.length?"month-booked":"month-open"}"><span>${session}</span><small>${booked.length?booked.length+" booked"+(locked?" · Locked":""):locked?"Locked":"Open"}</small></span>`;
+ }).join("")}${dayJobs.filter(b=>!displaySessions(b).length).length?`<small>Needs time: ${dayJobs.filter(b=>!displaySessions(b).length).length}</small>`:""}${dayJobs.filter(b=>serviceMissing(b,ROSTER_SERVICES)).map(b=>`<span class="service-missing-tag">${esc(b.customer_name)} · Service missing – edit booking</span>`).join("")}</button>`;
+ }).join("")}</div></section>`;
 }
 function previewAutoDay(state:Roster,jobs:Booking[]) {
  const date=chosenDate,plan=autoDayPlan(state,jobs,date,ROSTER_SERVICES);
@@ -457,7 +466,7 @@ export async function renderTeamUp() {
     const jobs = data.bookings.filter(b => b.visit_date === chosenDate && b.kind === "booking" && b.status !== "cancelled");
     const nextJobsDate = data.bookings.filter(b => b.kind === 'booking' && b.status !== 'cancelled' && b.visit_date > chosenDate).map(b => b.visit_date).sort()[0];
     const emptyDay = `<p class="empty-day-message">No jobs for this day</p><div class="empty-day-actions"><a class="button new-booking" href="${esc(adminHref('/admin/bookings/new?date='+encodeURIComponent(chosenDate)))}">+ New booking for this day</a><button type="button" id="next-jobs-day" ${nextJobsDate ? '' : 'disabled'}>Next day with jobs →</button></div>${nextJobsDate ? '' : '<p class="muted">No later jobs scheduled.</p>'}`;
-    const planningJob = (b:Booking) => `<div class="planning-job-wrap"><button type="button" draggable="true" class="planning-job ${b.team_id?"planning-assigned":""}" data-plan-job="${esc(b.id)}"><strong>${esc(service(serviceOf(b,ROSTER_SERVICES)||"")?.name || bookingServiceName(b))}</strong><span>${esc(b.customer_name)}</span><span>${esc(formatAddress(b))}</span><span>${money(b.total)} · ${esc(teams.find(t=>t.team_id===b.team_id)?.name || (b.team_id?"Team off roster":"No team"))}</span><small>${esc(sessionLabel(b))} · ${b.session_length??1} session(s)</small></button>${!b.team_id && b.status!=="completed"?`<button type="button" class="text-action auto-team-job" data-auto-team="${esc(b.id)}">Auto team-up<span class="sr-only"> for ${esc(b.customer_name)}</span></button>`:""}</div>`;
+    const planningJob = (b:Booking) => `<div class="planning-job-wrap"><button type="button" draggable="true" class="planning-job service-${esc(service(serviceOf(b,ROSTER_SERVICES)||"")?.division || b.division || "other")} ${b.team_id?"planning-assigned":""}" data-plan-job="${esc(b.id)}"><strong>${esc(service(serviceOf(b,ROSTER_SERVICES)||"")?.name || bookingServiceName(b))}</strong><span>${esc(b.customer_name)}</span><span>${esc(formatAddress(b))}</span><span>${money(b.total)} · ${esc(teams.find(t=>t.team_id===b.team_id)?.name || (b.team_id?"Team off roster":"No team"))}</span><small>${esc(displaySessions(b).join(" + ") || sessionLabel(b))} · ${b.session_length??1} session(s)</small></button>${serviceMissing(b,ROSTER_SERVICES)?missingServiceTag(b):""}${!b.team_id && b.status!=="completed"?`<button type="button" class="text-action auto-team-job" data-auto-team="${esc(b.id)}">Auto team-up<span class="sr-only"> for ${esc(b.customer_name)}</span></button>`:""}</div>`;
     const available = state.people.filter((p) =>
       p.active &&
       !state.members.some((m) => m.date === chosenDate && m.person_id === p.id)
@@ -479,7 +488,7 @@ export async function renderTeamUp() {
     root().innerHTML =
       `<div class="roster-toolbar"><p>Plan today’s jobs and teams. Drag jobs or people, or tap to move.</p>${dateControls()}<div class="segmented" aria-label="Team-up view"><button data-teamup-view="day" aria-pressed="${teamUpView==='day'}">Day</button><button data-teamup-view="week" aria-pressed="${teamUpView==='week'}">Week</button></div><button id="auto-day-team" ${jobs.length?"":"disabled"}>Auto team-up</button>${!jobs.length?'<span class="muted">No jobs to team up</span>':""}<button id="copy-teams" ${
         teams.length ? 'disabled title="Choose an empty day to copy teams"' : ""
-      }>Copy yesterday's teams</button><button id="service-needs-settings">Service needs</button><button class="new-booking" id="add-team">+ Add team</button></div>${teamUpView==="week"?weekTable(state,data.bookings):teamDayBoard(state,jobs,planningJob,emptyDay)}<div class="planning-board team-planning-layout"><div class="team-up-board">${
+      }>Copy yesterday's teams</button><button id="service-needs-settings">Service needs</button><button class="new-booking" id="add-team">+ Add team</button></div><div class="planning-board team-planning-layout"><div class="teamup-main">${teamUpView==="week"?weekTable(state,data.bookings):teamDayBoard(state,jobs,planningJob,emptyDay)}<div class="team-up-board">${
         teams.map((t, i) => {
           const members = membersOf(state, t);
           return `<section class="daily-team team-tone-${
@@ -514,14 +523,14 @@ export async function renderTeamUp() {
             esc(t.team_id)
           }">Remove team</button></div></div></section>`;
         }).join("")
-      }</div><section class="not-in-team" data-drop-team=""><div class="section-head"><h2>Not in a team</h2><span>${available.length} available</span></div>${
+      }</div></div><aside class="not-in-team" aria-label="Available people" data-drop-team=""><div class="section-head"><h2>Not in a team</h2><span>${available.length} available</span></div>${
         available.map(tile).join("") ||
         '<p class="muted">Everyone active is in a team.</p>'
       }<p class="off-today">Off: ${
         state.people.filter((p) => !p.active).map((p) => esc(p.name)).join(
           ", ",
         ) || "None"
-      }</p></section></div><p class="roster-help">Teams are saved per date. Copy yesterday onto an empty day; jobs and session blocks are not copied.</p>`;
+      }</p></aside></div><p class="roster-help">Teams are saved per date. Copy yesterday onto an empty day; jobs and session blocks are not copied.</p>`;
     root().querySelectorAll<HTMLButtonElement>("[data-plan-job]").forEach(b => {
       b.onclick = () => { const job=jobs.find(j => j.id === b.dataset.planJob)!; if (!job.team_id && job.status !== "completed") void jobTeamEditor(chosenDate,state,job); else void assignmentPanel(job); };
       b.ondragstart = e => { e.dataTransfer?.setData("application/x-livo-job", b.dataset.planJob!); if (e.dataTransfer) e.dataTransfer.effectAllowed = "move"; };
@@ -633,7 +642,7 @@ export async function renderTeamUp() {
 }
 function jobCard(job: Booking) {
   const id = serviceOf(job, ROSTER_SERVICES), svc = service(id || "");
-  const span = occupiedSessions(job);
+  const span = displaySessions(job);
   return `<button class="schedule-job service-${
     esc(svc?.division || "other")
   }" data-assign-job="${esc(job.id)}"><strong>${
@@ -644,7 +653,7 @@ function jobCard(job: Booking) {
     oldEvening(job) ? "Evening (old)" : span.join(" + ")
   }${
     !oldEvening(job) ? ` · ${job.session_length ?? 1} session(s)` : ""
-  }</span></button>`;
+  }</span></button>${missingServiceTag(job)}`;
 }
 function sessionCell(
   date: string,
@@ -653,7 +662,7 @@ function sessionCell(
   team: DailyTeam,
   session: Session,
 ) {
-  const booked = teamJobs(jobs, date, team.team_id, session),
+  const booked = jobs.filter(b=>b.kind==="booking" && b.status!=="cancelled" && b.visit_date===date && b.team_id===team.team_id && displaySessions(b).includes(session)),
     blocked = teamBlocked(state, date, team.team_id, session);
   const global = state.blocks.some((b) =>
     b.date === date && b.session === session && b.team_id === null && b.blocked
@@ -706,18 +715,20 @@ function dayGrid(date: string, state: Roster, jobs: Booking[]) {
     teams.map((t) => {
       const assigned = jobs.filter((j) =>
         j.visit_date === date && j.team_id === t.team_id &&
-        occupiedSessions(j).length > 0
+        displaySessions(j).length > 0
       );
+      const rendered=new Set<string>();
       const used = new Set<Session>();
       let cells = "";
       for (const current of SESSIONS) {
         if (used.has(current)) continue;
-        const starts = assigned.filter((j) => sessionOf(j) === current),
-          span = starts.length ? occupiedSessions(starts[0]) : [current];
+        const starts = assigned.filter((j) => displaySessions(j)[0] === current),
+          span = starts.length ? displaySessions(starts[0]) : [current];
         span.forEach((s) => used.add(s));
         const shown = starts.filter((j) =>
-          !serviceFilter || serviceOf(j, ROSTER_SERVICES) === serviceFilter
+          matchesServiceFilter(j,serviceFilter,ROSTER_SERVICES)
         );
+        shown.forEach(job=>rendered.add(job.id));
         cells += `<div class="session-group ${
           starts.length
             ? "has-job service-" +
@@ -738,6 +749,8 @@ function dayGrid(date: string, state: Roster, jobs: Booking[]) {
           span.map((s) => sessionCell(date, state, jobs, t, s)).join("")
         }</div>`;
       }
+      const unshown=assigned.filter(job=>!rendered.has(job.id) && matchesServiceFilter(job,serviceFilter,ROSTER_SERVICES));
+      if(unshown.length)cells+=`<div class="historical-overlap"><p>Review overlapping assignments</p>${unshown.map(jobCard).join("")}</div>`;
       const usedCount = SESSIONS.filter((s) =>
         teamJobs(jobs, date, t.team_id, s).length > 0
       ).length;
@@ -781,9 +794,9 @@ function serviceLengthControls(state: Roster) {
 export async function renderSchedule() {
   try {
     const [state, data] = await Promise.all([loadRoster(), load()]);
-    const week = scheduleView === "week",
+    const week = scheduleView === "week", month=scheduleView==="month",
       first = week ? monday(chosenDate) : chosenDate,
-      dates = Array.from(
+      dates = month ? monthDates(chosenDate) : Array.from(
         { length: week ? 7 : 1 },
         (_, i) => datePlus(first, i),
       );
@@ -792,11 +805,11 @@ export async function renderSchedule() {
       ),
       visible = jobs.filter((b) =>
         dates.includes(b.visit_date) &&
-        (!serviceFilter || serviceOf(b, ROSTER_SERVICES) === serviceFilter)
+        matchesServiceFilter(b,serviceFilter,ROSTER_SERVICES)
       ),
-      needs = visible.filter((b) => !sessionOf(b) && !oldEvening(b)),
+      needs = visible.filter((b) => !displaySessions(b).length && !oldEvening(b)),
       legacy = visible.filter(oldEvening),
-      noTeam = visible.filter((b) => sessionOf(b) && !b.team_id);
+      noTeam = visible.filter((b) => displaySessions(b).length && (!b.team_id || !state.daily.some(t=>t.date===b.visit_date && t.team_id===b.team_id)));
     const queue = (label: string, items: Booking[], cls: string) =>
       `<section class="schedule-queue ${cls}"><h2>${label} · ${items.length}</h2>${
         items.length
@@ -806,10 +819,10 @@ export async function renderSchedule() {
             } · ${esc(b.visit_date)}${
               oldEvening(b)
                 ? " · Evening (old)"
-                : sessionOf(b)
-                ? " · " + sessionOf(b)
+                : displaySessions(b).length
+                ? " · " + displaySessions(b).join(" + ")
                 : ""
-            }</span><button class="text-action" data-assign-job="${
+            }</span>${missingServiceTag(b)}<button class="text-action" data-assign-job="${
               esc(b.id)
             }">${
               label === "Needs a time" ? "Pick session" : "Assign"
@@ -818,9 +831,9 @@ export async function renderSchedule() {
           : "<p>All clear</p>"
       }</section>`;
     root().innerHTML =
-      `<div class="roster-toolbar schedule-controls"><div class="segmented" aria-label="Schedule view"><button data-schedule-view="day" aria-pressed="${!week}">Day</button><button data-schedule-view="week" aria-pressed="${week}" ${
+      `<div class="roster-toolbar schedule-controls"><div class="segmented" aria-label="Schedule view"><button data-schedule-view="day" aria-pressed="${scheduleView==='day'}">Day</button><button data-schedule-view="week" aria-pressed="${week}" ${
         ""
-      }>Week</button></div>${dateControls()}<label class="service-filter">Service<select id="roster-service-filter"><option value="">All services</option>${
+      }>Week</button><button data-schedule-view="month" aria-pressed="${month}">Month</button></div>${dateControls()}<label class="service-filter">Service<select id="roster-service-filter"><option value="">All services</option>${
         ROSTER_SERVICES.map((s) =>
           `<option value="${esc(s.id)}" ${
             serviceFilter === s.id ? "selected" : ""
@@ -831,7 +844,7 @@ export async function renderSchedule() {
       }${queue("No team", noTeam, "no-team")}</div>${
         legacy.length ? queue("Evening (old)", legacy, "legacy-evening") : ""
       }${serviceLengthControls(state)}${
-        week ? weekTable(state,jobs.filter(b=>!serviceFilter || serviceOf(b,ROSTER_SERVICES)===serviceFilter)) : dates.map((date) => dayGrid(date, state, jobs)).join("")
+        month ? monthBoard(state,jobs.filter(b=>matchesServiceFilter(b,serviceFilter,ROSTER_SERVICES))) : week ? weekTable(state,jobs.filter(b=>matchesServiceFilter(b,serviceFilter,ROSTER_SERVICES))) : dates.map((date) => dayGrid(date, state, jobs)).join("")
       }<div class="service-legend">${
         [...new Set(ROSTER_SERVICES.map((s) => s.division))].map((d) =>
           `<span class="skill service-${esc(d)}">${
@@ -840,6 +853,7 @@ export async function renderSchedule() {
         ).join("")
       }</div>`;
     bindDate(renderSchedule);
+    root().querySelectorAll<HTMLButtonElement>("[data-month-day]").forEach(button=>button.onclick=()=>{chosenDate=button.dataset.monthDay!;scheduleView="day";void renderSchedule();});
     root().querySelectorAll<HTMLFormElement>("[data-length-service]").forEach(
       (form) =>
         form.onsubmit = (e) => {

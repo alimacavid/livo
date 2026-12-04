@@ -2676,3 +2676,43 @@ button.danger:disabled {
  .week-job { padding:5px; font-size:11px; }
 }
 .planning-job small { color:#66576e; }.planning-job.planning-assigned { opacity:1; background:#f1eff4; color:#51465c; }
+/* A missing service never removes a job from any board or service filter. */
+.service-missing-tag { display:inline-block; color:#a0182b; background:#ffe9ec; border:1px solid #edbdc5; padding:5px 7px; border-radius:6px; font-size:11px; line-height:1.5; font-weight:500; text-decoration:none; margin:5px 0; overflow-wrap:anywhere; }
+a.service-missing-tag:hover,a.service-missing-tag:focus-visible { outline:2px solid #a0182b; outline-offset:2px; text-decoration:underline; }
+.week-board td>a.service-missing-tag { min-height:0; padding:5px 7px; color:#a0182b; margin:5px; }
+.week-unscheduled { padding:12px 16px; border-top:1px solid var(--line); font-size:13px; }
+.planning-board.team-planning-layout { grid-template-columns:minmax(0,1fr) 280px; gap:20px; }
+.teamup-main { min-width:0; }
+.teamup-main>.team-up-board { grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr)); }
+.team-planning-layout>aside.not-in-team { position:sticky; top:24px; grid-column:2; min-width:0; padding:18px; }
+.teamup-main .day-session-column { padding:12px; }
+.teamup-main .day-session-columns { gap:10px; }
+.planning-job[class*="service-"],.schedule-job[class*="service-"],.week-job[class*="service-"] { background:var(--svc-bg,#f2edf8); color:var(--svc-ink,#49315f); border-left-color:var(--svc-line,#7041a2); }
+.planning-job[class*="service-"] small,.schedule-job[class*="service-"] small { color:inherit; }
+.planning-job.planning-assigned[class*="service-"] { background:var(--svc-bg,#f2edf8); color:var(--svc-ink,#49315f); }
+.historical-overlap { grid-column:1 / -1; padding:12px; border:1px solid #edbdc5; background:#fff5f5; }
+.month-board { padding:18px; margin:20px 0; }
+.month-board h2 { font-size:20px; font-weight:500; margin-top:0; }
+.month-weekdays,.month-days { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:8px; }
+.month-weekdays { color:#6d6279; font-size:12px; padding:8px 0; }
+.month-day { display:flex; flex-direction:column; align-items:stretch; justify-content:flex-start; text-align:left; min-width:0; min-height:154px; padding:10px; gap:6px; background:#fff; border:1px solid var(--line); border-radius:10px; color:#352c40; }
+.month-day>strong { font-weight:600; }
+.month-day.outside-month { background:#f6f4f8; }
+.month-session { display:flex; flex-wrap:wrap; justify-content:space-between; gap:3px; font-size:11px; line-height:1.5; border-radius:4px; padding:4px; }
+.month-session small { font-size:11px; color:inherit; }
+.month-open { background:#edf5e9; color:#35622a; }
+.month-booked { background:#eee5f8; color:#5d3485; }
+.month-locked { background:#e9e6ed; color:#625b6c; }
+.month-day:focus-visible { outline:2px solid var(--purple); outline-offset:2px; }
+@media(max-width:1100px) {
+ .planning-board.team-planning-layout { grid-template-columns:minmax(0,1fr) 230px; }
+ .teamup-main .day-session-columns { grid-template-columns:minmax(0,1fr); }
+}
+@media(max-width:760px) {
+ .planning-board.team-planning-layout { grid-template-columns:minmax(0,1fr); }
+ .team-planning-layout>aside.not-in-team { position:static; grid-column:auto; }
+ .month-weekdays { display:none; }
+ .month-days { grid-template-columns:repeat(2,minmax(0,1fr)); }
+ .month-day { min-height:150px; }
+ .roster-date { flex-wrap:wrap; }
+}
