@@ -3,7 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import { adminStorage } from "./session-storage";
 import { fixtures } from "./fixtures";
 import { isAdmin, type Booking, type Data, type Detail } from "./model";
-import type { NewBookingPayload } from "./new-booking";
+import { validateBookingDate, type NewBookingPayload } from "./new-booking";
 const production = ["livoland.com", "www.livoland.com"].includes(
   location.hostname,
 );
@@ -153,6 +153,8 @@ export async function createBooking(
   id: string,
   payload: NewBookingPayload,
 ): Promise<string> {
+  validateBookingDate(payload.visit_date);
+  if(!payload.admin_service_id?.trim())throw new Error("Choose a service and service option before saving.");
   // Keep a stable UUID across retries so a lost response cannot create two jobs.
   const row = { ...payload, id, kind: "booking", status: "confirmed" };
   if (demo) {
@@ -166,6 +168,7 @@ export async function createBooking(
     return id;
   }
   if (!(await guard())) throw new Error("Admin session required.");
+  validateBookingDate(payload.visit_date);
   const { data, error } = await db
     .from("bookings")
     .insert(row)

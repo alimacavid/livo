@@ -6,6 +6,8 @@ import { attachAddressAutocomplete } from "./address-autocomplete";
 import { createBooking, adminHref, load } from "./data";
 import {
   buildNewBooking,
+  defaultBookingDate,
+  validateBookingDate,
   suggestedPrice,
   type AdminCatalog,
   type NewBookingInput,
@@ -36,8 +38,7 @@ export function renderNewBooking(
     document.getElementById("admin-service-catalog")!.textContent!,
   ) as AdminCatalog;
   const requestedDate = new URLSearchParams(location.search).get('date') || '';
-  const parsedDate = new Date(requestedDate + 'T12:00:00Z');
-  const visitDate = /^\d{4}-\d{2}-\d{2}$/.test(requestedDate) && Number.isFinite(+parsedDate) && parsedDate.toISOString().slice(0,10) === requestedDate ? requestedDate : localParts().date;
+  const visitDate = defaultBookingDate(requestedDate);
   const customerPhone = new URLSearchParams(location.search).get("customer");
   const customer = customerPhone
     ? customerRows(data).find((c) => c.phone === phone(customerPhone))
@@ -60,7 +61,7 @@ export function renderNewBooking(
           )
           .join("")
       : ""
-  }</datalist></section><section class="panel"><h2><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 11h18M8 15h3M8 18h6"/></svg>Booking</h2><h3 class="booking-section-label">Service</h3><div class="booking-field-row service-option-row"><label class="field">Service<select name="service" id="new-service" required><option value="">Choose a service</option>${catalog.services.map((s) => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join("")}</select></label><label class="field">Service option<select name="tier" id="new-tier" required><option value="">Choose a service first</option></select></label></div><fieldset class="addon-fieldset"><legend>Add-ons</legend><div id="new-addons"><p class="muted">Choose a service to see available add-ons.</p></div></fieldset><h3 class="booking-section-label">Price</h3><div class="booking-total-summary"><div class="booking-total-heading"><span>Total · CAD</span><button type="button" id="edit-booking-price" aria-expanded="false" aria-controls="booking-price-editor">Edit price</button></div><output id="booking-total" aria-live="polite">—</output><p id="booking-price-breakdown"></p><div id="booking-price-editor" hidden><label class="field">Total price (CAD)<span class="price-input"><span aria-hidden="true">$</span><input name="price" type="number" min="0" max="2147483647" step="1" required inputmode="numeric"/></span></label><p class="form-hint">Editable whole-dollar total.</p></div><p id="price-suggestion" class="form-hint" aria-live="polite"></p></div><h3 class="booking-section-label">Schedule</h3><div class="booking-field-row date-session-row"><label class="field">Date<input name="visit_date" type="date" disabled required value="${visitDate}"/></label><fieldset class="addon-fieldset"><legend>Session</legend><input name="visit_time" type="hidden"/><div id="booking-sessions" class="booking-sessions"></div><p id="session-status" class="form-hint" role="status"></p></fieldset></div><h3 class="booking-section-label">Notes</h3><label class="field booking-notes"><span class="sr-only">Notes</span><textarea name="notes" maxlength="10000" placeholder="Access details or anything the team should know"></textarea></label><p class="booking-team-hint">Team: assigned in Team-up · <a id="new-team-link" href="${adminHref("/admin/team-up?date="+visitDate)}">Open Team-up</a></p></section></div><section class="panel create-booking-footer"><div class="save-bar-total"><span>Total · CAD</span><strong id="save-bar-total">—</strong></div><p>Saved as <strong>Confirmed</strong> and <strong>Unpaid</strong>. No SMS or email will be sent.</p><div class="actions"><button class="button new-booking" type="submit">Save booking</button></div></section></form>`;
+  }</datalist></section><section class="panel"><h2><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 11h18M8 15h3M8 18h6"/></svg>Booking</h2><h3 class="booking-section-label">Service</h3><div class="booking-field-row service-option-row"><label class="field">Service<select name="service" id="new-service" required><option value="">Choose a service</option>${catalog.services.map((s) => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join("")}</select></label><label class="field">Service option<select name="tier" id="new-tier" required><option value="">Choose a service first</option></select></label></div><fieldset class="addon-fieldset"><legend>Add-ons</legend><div id="new-addons"><p class="muted">Choose a service to see available add-ons.</p></div></fieldset><h3 class="booking-section-label">Price</h3><div class="booking-total-summary"><div class="booking-total-heading"><span>Total · CAD</span><button type="button" id="edit-booking-price" aria-expanded="false" aria-controls="booking-price-editor">Edit price</button></div><output id="booking-total" aria-live="polite">—</output><p id="booking-price-breakdown"></p><div id="booking-price-editor" hidden><label class="field">Total price (CAD)<span class="price-input"><span aria-hidden="true">$</span><input name="price" type="number" min="0" max="2147483647" step="1" required inputmode="numeric"/></span></label><p class="form-hint">Editable whole-dollar total.</p></div><p id="price-suggestion" class="form-hint" aria-live="polite"></p></div><h3 class="booking-section-label">Schedule</h3><div class="booking-field-row date-session-row"><label class="field">Date<input name="visit_date" type="date" min="${localParts().date}" disabled required value="${visitDate}"/></label><fieldset class="addon-fieldset"><legend>Session</legend><input name="visit_time" type="hidden"/><div id="booking-sessions" class="booking-sessions"></div><p id="session-status" class="form-hint" role="status"></p></fieldset></div><h3 class="booking-section-label">Notes</h3><label class="field booking-notes"><span class="sr-only">Notes</span><textarea name="notes" maxlength="10000" placeholder="Access details or anything the team should know"></textarea></label><p class="booking-team-hint">Team: assigned in Team-up · <a id="new-team-link" href="${adminHref("/admin/team-up?date="+visitDate)}">Open Team-up</a></p></section></div><section class="panel create-booking-footer"><div class="save-bar-total"><span>Total · CAD</span><strong id="save-bar-total">—</strong></div><p>Saved as <strong>Confirmed</strong> and <strong>Unpaid</strong>. No SMS or email will be sent.</p><div class="actions"><button class="button new-booking" type="submit">Save booking</button></div></section></form>`;
   const form = document.getElementById("new-booking-form") as HTMLFormElement;
   const field = <
     T extends HTMLInputElement | HTMLSelectElement = HTMLInputElement,
@@ -104,6 +105,15 @@ export function renderNewBooking(
     if(!selectedAvailable)field("visit_time").value='';
     document.getElementById("session-status")!.textContent=availabilityError?'Availability could not be checked. Try again before saving.':!service?'Choose a service to see available sessions.':!date?'Choose a date to see available sessions.':!roster?'Checking availability…':'Vancouver time. Midday includes the crew lunch.';
   };
+  const dateField=field("visit_date");
+  const refreshDateMinimum=()=>{dateField.min=localParts().date;};
+  dateField.addEventListener("focus",refreshDateMinimum);
+  dateField.addEventListener("input",()=>dateField.setCustomValidity(""));
+  dateField.addEventListener("invalid",()=>{
+    refreshDateMinimum();
+    try {validateBookingDate(dateField.value);}
+    catch(error){dateField.setCustomValidity((error as Error).message);feedback.className="error";feedback.textContent=(error as Error).message;}
+  });
   field("visit_date").addEventListener('change',refreshSessions);
   refreshSessions();
   loadRoster().then(value=>{roster=value;refreshSessions();}).catch(()=>{availabilityError=true;refreshSessions();});
@@ -193,6 +203,8 @@ export function renderNewBooking(
       "button[type=submit]",
     )!;
     try {
+      refreshDateMinimum();
+      validateBookingDate(dateField.value);
       const input: NewBookingInput = {
         name: field("customer_name").value,
         phone: field("customer_phone").value,
@@ -229,6 +241,7 @@ export function renderNewBooking(
       if(!session || !bookingSessionState(freshRoster,freshData.bookings,input.date,input.service,session).available)
         throw new Error("That time is no longer available, please pick another.");
       const payload = buildNewBooking(input, catalog, {
+        serviceLengths: freshRoster.service_lengths,
         activeCrewIds: data.staff.filter((s) => s.active).map((s) => s.id),
         customerId: linked?.id,
         placeId: place?.id,
