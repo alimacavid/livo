@@ -1,3 +1,4 @@
+import {bindJobTexts,jobTextButton,sessionTextButton} from "./messages-ui";
 import { plural } from "./plural";
 import {livoConfirm} from "../livo-confirm";
 import {personSections,reviewSections} from "./person-profile";
@@ -448,7 +449,7 @@ function teamDayBoard(state:Roster,jobs:Booking[],card:(b:Booking)=>string,empty
  return `<section class="team-day-board"><h2>Jobs for ${esc(nice(chosenDate))}</h2>${!jobs.length?empty:""}${waiting.length?`<div class="day-needs-time"><h3>Needs a time / old windows</h3>${waiting.map(card).join("")}</div>`:""}<div class="day-session-columns">${SESSIONS.map(session=>{
  const booked=jobs.filter(b=>displaySessions(b).includes(session));
  const locked=lockedSession(state,chosenDate,session);
- return `<section class="day-session-column ${locked?"session-locked":""}"><h3>${session}<small>${SESSION_HOURS[session]}</small></h3>${lockBadges(state,chosenDate,session) || (locked?'<p class="locked-label">Locked</p>':"")}${booked.map(card).join("") || (!locked?'<p class="muted">Open</p>':"")}</section>`;
+ return `<section class="day-session-column ${locked?"session-locked":""}"><h3>${session}<small>${SESSION_HOURS[session]}</small></h3>${sessionTextButton(chosenDate,session)}${lockBadges(state,chosenDate,session) || (locked?'<p class="locked-label">Locked</p>':"")}${booked.map(card).join("") || (!locked?'<p class="muted">Open</p>':"")}</section>`;
  }).join("")}</div></section>`;
 }
 
@@ -467,7 +468,7 @@ function weekTable(state:Roster,jobs:Booking[]) {
  return `<div class="week-board panel"><table><caption>Week of ${esc(nice(dates[0]))}</caption><thead><tr><th scope="col">Day</th>${SESSIONS.map(s=>`<th scope="col">${s}<small>${SESSION_HOURS[s]}</small></th>`).join("")}</tr></thead><tbody>${dates.map(date=>`<tr><th scope="row">${controls?`<button type="button" class="day-lock-name" ${lockDatePast(date)?"disabled":""} data-lock-day="${date}">${esc(nice(date))}</button>` : esc(nice(date))}</th>${SESSIONS.map(session=>{
  const booked=jobs.filter(b=>b.kind==="booking" && b.status!=="cancelled" && b.visit_date===date && displaySessions(b).includes(session)),badges=lockBadges(state,date,session),locked=lockedSession(state,date,session);
  const body=`${locked&&!badges?'<strong class="locked-label">Locked</strong>':""}${booked.map(b=>`<span class="week-job service-${esc(service(serviceOf(b,ROSTER_SERVICES)||"")?.division||"other")}"><strong>${esc(b.customer_name)}</strong><span>${esc(service(serviceOf(b,ROSTER_SERVICES)||"")?.name||bookingServiceName(b))}</span></span>`).join("") || (!badges&&!locked?"<span>Open</span>":"")}`;
- return `<td class="${locked||badges?"session-locked":""}">${controls?`<button type="button" class="week-lock-cell" ${lockDatePast(date)?"disabled":""} data-lock-cell="${date}" data-lock-session="${session}" aria-label="${esc(nice(date)+" "+session+" · Lock settings")}">${body}<span class="lock-cell-hint">Lock settings</span></button>`: `<a href="${esc(adminHref("/admin/team-up?date="+date))}" aria-label="${esc(nice(date)+" "+session+" · Open Team-up")}">${body}</a>`}${badges}${booked.map(b=>teamPhotos(b,state)).join("")}${booked.map(missingServiceTag).join("")}</td>`;
+ return `<td class="${locked||badges?"session-locked":""}">${controls?`<button type="button" class="week-lock-cell" ${lockDatePast(date)?"disabled":""} data-lock-cell="${date}" data-lock-session="${session}" aria-label="${esc(nice(date)+" "+session+" · Lock settings")}">${body}<span class="lock-cell-hint">Lock settings</span></button>`: `<a href="${esc(adminHref("/admin/team-up?date="+date))}" aria-label="${esc(nice(date)+" "+session+" · Open Team-up")}">${body}</a>`}${badges}${booked.map(b=>teamPhotos(b,state)).join("")}${booked.map(missingServiceTag).join("")}${booked.map(jobTextButton).join("")}${sessionTextButton(date,session)}</td>`;
  }).join("")}</tr>`).join("")}</tbody></table>${jobs.filter(b=>dates.includes(b.visit_date) && b.kind==="booking" && b.status!=="cancelled" && !displaySessions(b).length).map(b=>`<div class="week-unscheduled"><strong>${esc(b.customer_name)}</strong> · ${esc(b.visit_date)} · ${esc(sessionLabel(b))}${missingServiceTag(b)}</div>`).join("")}</div>`;
 }
 function monthBoard(state:Roster,jobs:Booking[]) {
@@ -475,7 +476,7 @@ function monthBoard(state:Roster,jobs:Booking[]) {
  const dayJobs=jobs.filter(b=>b.kind==="booking"&&b.status!=="cancelled"&&b.visit_date===date);
  return `<article class="month-day ${date.slice(0,7)!==chosenDate.slice(0,7)?"outside-month":""}"><button type="button" class="day-lock-name" ${lockDatePast(date)?"disabled":""} data-lock-day="${date}" aria-label="Lock or unlock ${esc(nice(date))}">${esc(nice(date))}</button>${SESSIONS.map(session=>{
  const booked=dayJobs.filter(b=>displaySessions(b).includes(session)),badges=lockBadges(state,date,session),locked=lockedSession(state,date,session);
- return `<div class="${locked||badges?"session-locked":""}"><button type="button" ${lockDatePast(date)?"disabled":""} data-lock-cell="${date}" data-lock-session="${session}" class="month-session ${locked||badges?"month-locked":booked.length?"month-booked":"month-open"}"><span>${session}</span><small>${booked.length?booked.length+" booked"+(locked?" · Locked":""):locked?"Locked":"Open"}</small></button>${badges}${booked.map(b=>teamPhotos(b,state)).join("")}</div>`;
+ return `<div class="${locked||badges?"session-locked":""}"><button type="button" ${lockDatePast(date)?"disabled":""} data-lock-cell="${date}" data-lock-session="${session}" class="month-session ${locked||badges?"month-locked":booked.length?"month-booked":"month-open"}"><span>${session}</span><small>${booked.length?booked.length+" booked"+(locked?" · Locked":""):locked?"Locked":"Open"}</small></button>${badges}${booked.map(b=>teamPhotos(b,state)).join("")}${sessionTextButton(date,session)}</div>`;
  }).join("")}${dayJobs.filter(b=>!displaySessions(b).length).length?`<small>Needs time: ${dayJobs.filter(b=>!displaySessions(b).length).length}</small>`:""}${dayJobs.filter(b=>serviceMissing(b,ROSTER_SERVICES)).map(b=>`<span class="service-missing-tag">${esc(b.customer_name)} · Service missing – edit booking</span>`).join("")}<button type="button" data-month-day="${date}" class="text-action">Open day</button></article>`;
  }).join("")}</div></section>`;
 }
@@ -579,7 +580,7 @@ export async function renderTeamUp() {
     const nextJobsDate = data.bookings.filter(b => b.kind === 'booking' && b.status !== 'cancelled' && b.visit_date > chosenDate).map(b => b.visit_date).sort()[0];
     const emptyDay = `<p class="empty-day-message">No jobs for this day</p><div class="empty-day-actions"><a class="button new-booking" href="${esc(adminHref('/admin/bookings/new?date='+encodeURIComponent(chosenDate)))}">+ New booking for this day</a><button type="button" id="next-jobs-day" ${nextJobsDate ? '' : 'disabled'}>Next day with jobs →</button></div>${nextJobsDate ? '' : '<p class="muted">No later jobs scheduled.</p>'}`;
     setPhotoRoster(state);
-    const planningJob = (b:Booking) => `<div class="planning-job-wrap"><button type="button" draggable="true" class="planning-job service-${esc(service(serviceOf(b,ROSTER_SERVICES)||"")?.division || b.division || "other")} ${b.team_id?"planning-assigned":""}" data-plan-job="${esc(b.id)}"><strong>${esc(service(serviceOf(b,ROSTER_SERVICES)||"")?.name || bookingServiceName(b))}</strong><span>${esc(b.customer_name)}</span><span>${esc(formatAddress(b))}</span><span>${money(b.total)} · ${esc(teams.find(t=>t.team_id===b.team_id)?.name || (b.team_id?"Team off roster":"No team"))}</span><small>${esc(displaySessions(b).join(" + ") || sessionLabel(b))} · ${b.session_length??1} session${(b.session_length??1)===1?"":"s"}</small></button>${teamPhotos(b,state)}${serviceMissing(b,ROSTER_SERVICES)?missingServiceTag(b):""}${!b.team_id && b.status!=="completed"?`<button type="button" class="text-action auto-team-job" data-auto-team="${esc(b.id)}">Auto team-up<span class="sr-only"> for ${esc(b.customer_name)}</span></button>`:""}</div>`;
+    const planningJob = (b:Booking) => `<div class="planning-job-wrap"><button type="button" draggable="true" class="planning-job service-${esc(service(serviceOf(b,ROSTER_SERVICES)||"")?.division || b.division || "other")} ${b.team_id?"planning-assigned":""}" data-plan-job="${esc(b.id)}"><strong>${esc(service(serviceOf(b,ROSTER_SERVICES)||"")?.name || bookingServiceName(b))}</strong><span>${esc(b.customer_name)}</span><span>${esc(formatAddress(b))}</span><span>${money(b.total)} · ${esc(teams.find(t=>t.team_id===b.team_id)?.name || (b.team_id?"Team off roster":"No team"))}</span><small>${esc(displaySessions(b).join(" + ") || sessionLabel(b))} · ${b.session_length??1} session${(b.session_length??1)===1?"":"s"}</small></button>${teamPhotos(b,state)}${jobTextButton(b)}${serviceMissing(b,ROSTER_SERVICES)?missingServiceTag(b):""}${!b.team_id && b.status!=="completed"?`<button type="button" class="text-action auto-team-job" data-auto-team="${esc(b.id)}">Auto team-up<span class="sr-only"> for ${esc(b.customer_name)}</span></button>`:""}</div>`;
     const available = state.people.filter((p) =>
       p.active &&
       !state.members.some((m) => m.date === chosenDate && m.person_id === p.id)
@@ -653,6 +654,7 @@ export async function renderTeamUp() {
     root().querySelectorAll<HTMLButtonElement>("[data-teamup-view]").forEach(button=>button.onclick=()=>{teamUpView=button.dataset.teamupView!;void renderTeamUp();});
     document.getElementById("service-needs-settings")!.onclick = () => serviceNeedsSettings(state);
     bindDate(renderTeamUp);
+    bindJobTexts(root(),data.bookings,state,data);
     const nextJobsButton=root().querySelector<HTMLButtonElement>('#next-jobs-day');
     if (nextJobsButton && nextJobsDate) nextJobsButton.onclick=()=>{chosenDate=nextJobsDate;void renderTeamUp();};
     document.getElementById("add-team")!.onclick = () =>
@@ -766,7 +768,7 @@ function jobCard(job: Booking) {
     oldEvening(job) ? "Evening (old)" : span.join(" + ")
   }${
     !oldEvening(job) ? ` · ${job.session_length ?? 1} session${(job.session_length??1)===1?"":"s"}` : ""
-  }</span></button>${teamPhotos(job)}${missingServiceTag(job)}`;
+  }</span></button>${teamPhotos(job)}${missingServiceTag(job)}${jobTextButton(job)}`;
 }
 function sessionCell(
   date: string,
@@ -802,7 +804,7 @@ function sessionCell(
         esc(team.team_id)
       }" data-day="${date}">Move lunch</button></div>`
       : ""
-  }<div class="session-actions"><button ${lockDatePast(date)?"disabled":""} class="text-action" data-cell-block="${
+  }<div class="session-actions">${sessionTextButton(date,session,team.team_id)}<button ${lockDatePast(date)?"disabled":""} class="text-action" data-cell-block="${
     esc(global ? "all" : team.team_id)
   }" data-day="${date}" data-session="${session}" data-blocked="${blocked}">${
     blocked ? (global ? "Unblock for all teams" : "Unblock") : "Block"
@@ -940,7 +942,7 @@ export async function renderSchedule() {
               esc(b.id)
             }">${
               label === "Needs a time" ? "Pick session" : "Assign"
-            }</button></div>`
+            }</button>${jobTextButton(b)}</div>`
           ).join("")
           : "<p>All clear</p>"
       }</section>`;
@@ -967,6 +969,7 @@ export async function renderSchedule() {
         ).join("")
       }</div>`;
     bindDate(renderSchedule);
+    bindJobTexts(root(),data.bookings,state,data);
     bindScheduleLocks(state);
     root().querySelectorAll<HTMLButtonElement>("[data-month-day]").forEach(button=>button.onclick=()=>{chosenDate=button.dataset.monthDay!;scheduleView="day";void renderSchedule();});
     root().querySelectorAll<HTMLFormElement>("[data-length-service]").forEach(

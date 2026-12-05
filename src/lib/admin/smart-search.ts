@@ -44,7 +44,7 @@ export function attachSmartSearch(input: HTMLInputElement, options: Options) {
   status.className = "sr-only";
   status.setAttribute("role", "status");
   status.setAttribute("aria-live", "polite");
-  document.body.append(popup, status);
+  (input.closest("dialog") || document.body).append(popup, status);
   input.setAttribute("role", "combobox");
   input.setAttribute("aria-autocomplete", "list");
   input.setAttribute("aria-controls", id);
@@ -123,12 +123,13 @@ export function attachSmartSearch(input: HTMLInputElement, options: Options) {
     if (options.grouped && !expanded) {
       const groupOf = (item: SearchItem) =>
         item.archived ? "Archived bookings" : item.group || "Results";
-      const groups = [
+      const groups = [...new Set([
         "Customers",
         "Bookings",
         "People",
         "Archived bookings",
-      ].map((name) => matches.filter((item) => groupOf(item) === name));
+        ...matches.map(groupOf),
+      ])].map((name) => matches.filter((item) => groupOf(item) === name));
       const chosen: SearchItem[] = [];
       for (let round = 0; round < 7 && chosen.length < 7; round++)
         for (const group of groups)

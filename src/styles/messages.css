@@ -1,0 +1,231 @@
+.messages-toolbar {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+.messages-toolbar > .field {
+  flex: 1;
+  min-width: 220px;
+  margin: 0;
+}
+.messages-toolbar .segmented {
+  flex-wrap: wrap;
+}
+.message-list-head,
+.message-row {
+  display: grid;
+  grid-template-columns: 155px minmax(150px,1fr) 90px minmax(150px,2fr) 90px;
+  gap: 16px;
+  align-items: center;
+}
+.message-list-head {
+  padding: 12px 16px;
+  color: #64606f;
+  font-size: 12px;
+  border-bottom: 1px solid #e9e5ef;
+}
+.message-row {
+  width: 100%;
+  text-align: left;
+  background: white;
+  padding: 18px 16px;
+  border: 0;
+  border-bottom: 1px solid #e9e5ef;
+  border-radius: 0;
+  font-weight: 400;
+  cursor: pointer;
+  min-height: 70px;
+}
+.message-row:hover {
+  background: #f5f0fb;
+}
+.message-row strong,
+.message-row small {
+  display: block;
+}
+.message-row small,
+.message-row time {
+  font-size: 12px;
+  color: #64606f;
+}
+.message-snippet {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.message-badge {
+  font-size: 12px;
+  border-radius: 20px;
+  padding: 5px 10px;
+  width: fit-content;
+  font-weight: 600;
+}
+.message-sent {
+  background: #edf6ea;
+  color: #286426;
+}
+.message-failed {
+  background: #fcebec;
+  color: #a32635;
+}
+.message-pending {
+  background: #fff2d7;
+  color: #795300;
+}
+.messages-dialog {
+  width: min(650px,calc(100vw - 24px));
+  max-height: calc(100dvh - 32px);
+  padding: 26px;
+  overflow: auto;
+}
+.messages-dialog .message-section {
+  border-bottom: 1px solid #e9e5ef;
+  margin-bottom: 18px;
+  padding-bottom: 14px;
+}
+.messages-dialog h3 {
+  font-size: 15px;
+  margin: 0 0 12px;
+}
+.message-recipients {
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 8px;
+}
+.message-recipients li {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.message-field-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+.message-body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: #f6f3fa;
+  padding: 18px;
+  border-radius: 14px;
+  line-height: 1.7;
+}
+.message-warning {
+  padding: 14px;
+  border: 1px solid #efd7a2;
+  background: #fff8e9;
+  border-radius: 12px;
+  color: #765016;
+  margin: 12px 0;
+  overflow-wrap: anywhere;
+}
+.message-warning ul {
+  padding-left: 18px;
+}
+.message-detail {
+  display: grid;
+  grid-template-columns: 130px 1fr;
+  gap: 12px;
+  font-size: 14px;
+}
+.message-detail dt {
+  color: #64606f;
+}
+.message-detail dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.message-send-results {
+  padding: 12px;
+  border-top: 1px solid #e9e5ef;
+}
+.message-status {
+  overflow-wrap: anywhere;
+}
+.booking-text-actions {
+  margin-top: 20px;
+}
+.job-text-button,
+.session-text-button {
+  margin: 4px 0;
+  min-height: 44px;
+}
+.messages-dialog textarea {
+  width: 100%;
+  min-height: 150px;
+}
+.messages-dialog :is(button,input,select) {
+  min-height: 44px;
+}
+.messages-dialog [hidden] {
+  display: none!important;
+}
+@media (max-width:900px) {
+  .message-list-head {
+    display: none;
+  }
+  .message-row {
+    grid-template-columns: minmax(0,1fr) auto;
+    gap: 10px;
+    padding: 16px 8px;
+  }
+  .message-row time {
+    grid-column: 1/-1;
+  }
+  .message-row > span:nth-child(2) {
+    grid-column: 1;
+  }
+  .message-row > span:nth-child(3) {
+    grid-column: 2;
+  }
+  .message-snippet {
+    grid-column: 1/-1;
+  }
+  .message-badge {
+    grid-column: 2;
+    grid-row: 4;
+  }
+  .messages-toolbar {
+    align-items: stretch;
+    gap: 14px;
+  }
+  .messages-toolbar > .field {
+    min-width: 0;
+    flex-basis: 100%;
+  }
+  .messages-toolbar .segmented {
+    width: 100%;
+  }
+  .messages-toolbar .segmented button {
+    flex: 1;
+    padding: 10px 12px;
+  }
+  .messages-dialog {
+    padding: 20px;
+    max-height: calc(100dvh - 16px);
+  }
+  .message-field-row {
+    grid-template-columns: 1fr;
+  }
+  .message-detail {
+    grid-template-columns: 1fr;
+    gap: 5px;
+  }
+  .message-detail dd {
+    margin-bottom: 10px;
+  }
+  .messages-panel .section-head {
+    align-items: start;
+    flex-wrap: wrap;
+  }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .message-row {
+    transition: background .15s ease;
+  }
+}

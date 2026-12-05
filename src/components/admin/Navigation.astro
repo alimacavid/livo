@@ -10,7 +10,7 @@ const destinations = [
  {label:'People',icon:'person',href:'/admin/people',active:page==='people'||page==='team'},
  {label:'Team-up',icon:'users',href:'/admin/team-up',active:page==='team-up'},
  {label:'Services & Prices',icon:'tag',divider:true},
- {label:'Messages',icon:'message'}, {label:'Reports',icon:'chart'}, {label:'Settings',icon:'settings'},
+ {label:'Messages',icon:'message',href:'/admin/messages',active:page==='messages'}, {label:'Reports',icon:'chart'}, {label:'Settings',icon:'settings'},
 ];
 ---
 <aside class="top sidebar" aria-label="Admin sidebar">
@@ -23,5 +23,5 @@ const destinations = [
  <a data-nav href="/admin/bookings" aria-current={page.startsWith('booking')?'page':undefined}><Fragment set:html={icon('calendar')}/><span>Bookings</span></a>
  <a data-nav href="/admin/schedule" aria-current={page==='schedule'?'page':undefined}><Fragment set:html={icon('clock')}/><span>Schedule</span></a>
  <a data-nav href="/admin/customers" aria-current={page.startsWith('customer')?'page':undefined}><Fragment set:html={icon('person')}/><span>Customers</span></a>
- <details class="mobile-more"><summary><Fragment set:html={icon('menu')}/><span>More</span></summary><div class="more-panel"><strong>Ali Javid · Owner</strong><a data-nav href="/admin/people" aria-current={page==='people'?'page':undefined}><Fragment set:html={icon('person')}/>People</a><a data-nav href="/admin/team-up" aria-current={page==='team-up'?'page':undefined}><Fragment set:html={icon('users')}/>Team-up</a>{destinations.filter(d=>!d.href).map(d=><button disabled>{d.label}<small>Soon</small></button>)}<button type="button" data-signout>Log out</button></div></details>
+ <details class="mobile-more"><summary><Fragment set:html={icon('menu')}/><span>More</span></summary><div class="more-panel"><strong>Ali Javid · Owner</strong><a data-nav href="/admin/people" aria-current={page==='people'?'page':undefined}><Fragment set:html={icon('person')}/>People</a><a data-nav href="/admin/team-up" aria-current={page==='team-up'?'page':undefined}><Fragment set:html={icon('users')}/>Team-up</a><a data-nav href="/admin/messages" aria-current={page==='messages'?'page':undefined}><Fragment set:html={icon('message')}/>Messages</a>{destinations.filter(d=>!d.href).map(d=><button disabled>{d.label}<small>Soon</small></button>)}<button type="button" data-signout>Log out</button></div></details>
 </nav>
