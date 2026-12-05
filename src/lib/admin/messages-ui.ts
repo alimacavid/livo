@@ -191,30 +191,35 @@ export async function openTextComposer(options: Composer) {
       selected = undefined;
       refresh();
     };
-    try {
-      const [data, roster] = await Promise.all([load(), loadRoster()]);
-      if (!el.isConnected) return;
-      const items = await contactItems(data, roster);
-      attachSmartSearch(search, {
-        label: "Customer or crew",
-        grouped: true,
-        items: () => items,
-        onSelect: (item) => {
-          selected = (item as any).recipient;
-          search.value = item.label;
-          phone.value = selected!.phone;
-          type.value = selected!.type;
-          refresh();
-        },
-        onSeeAll: () => {
-          status.textContent =
-            "Keep typing to narrow the contacts, or enter the phone number below.";
-        },
-      });
-    } catch {
-      status.textContent =
-        "Contacts could not load. You can still type a phone number.";
-    }
+    // Bind all form actions now; contact loading must never allow a native GET submit.
+    void (async () => {
+      try {
+        const [data, roster] = await Promise.all([load(), loadRoster()]);
+        if (!el.isConnected) return;
+        const items = await contactItems(data, roster);
+        const suggestions = attachSmartSearch(search, {
+          label: "Customer or crew",
+          grouped: true,
+          items: () => items,
+          onSelect: (item) => {
+            selected = (item as any).recipient;
+            search.value = item.label;
+            phone.value = selected!.phone;
+            type.value = selected!.type;
+            refresh();
+          },
+          onSeeAll: () => {
+            status.textContent =
+              "Keep typing to narrow the contacts, or enter the phone number below.";
+          },
+        });
+        if (search.value.trim().length >= 2) suggestions.refresh();
+      } catch {
+        if (!el.isConnected || form.hidden) return;
+        status.textContent =
+          "Contacts could not load. You can still type a phone number.";
+      }
+    })();
     form.addEventListener("submit", () => {
       const normalized = textPhone(phone.value);
       recipients = normalized

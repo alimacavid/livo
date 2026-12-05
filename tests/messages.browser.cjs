@@ -140,9 +140,10 @@ const messages = [{
         );
       }, { data, roster, messages });
       await context.addInitScript(() => {
-        document.addEventListener('DOMContentLoaded', () => {
-          const style = document.createElement('style');
-          style.textContent = '[data-netlify-deploy-id]{display:none!important}';
+        document.addEventListener("DOMContentLoaded", () => {
+          const style = document.createElement("style");
+          style.textContent =
+            "[data-netlify-deploy-id]{display:none!important}";
           document.head.append(style);
         });
       });
@@ -200,7 +201,19 @@ const messages = [{
       assert.equal(await p.locator(".message-row").count(), 1);
       await p.locator("#message-search").fill("");
       await p.waitForTimeout(350);
-      await p.getByRole("button", { name: "New message", exact: true }).click();
+      assert.equal(
+        await p.evaluate(() => {
+          document.getElementById("new-text").click();
+          const event = new Event("submit", {
+            bubbles: true,
+            cancelable: true,
+          });
+          document.querySelector("#text-compose").dispatchEvent(event);
+          return event.defaultPrevented;
+        }),
+        true,
+        "Preview must prevent native form navigation even before contacts finish loading",
+      );
       const composer = p.locator(".messages-dialog");
       const recipientSearch = composer.getByLabel(
         "Find a customer or crew member",

@@ -226,3 +226,5 @@ References:
 - Existing smart-search browser regression also passed on desktop and phone after the shared modal-portal/group change.
 - Deployed screenshots are outside the repo in `../messages-preview-screenshots/`: `messages-1440.png`, `messages-390.png`, `text-crew-1440.png`, `text-crew-390.png`, `text-confirm-1440.png`, `text-confirm-390.png`. Netlify's external review toolbar is hidden only in the isolated browser tests.
 - Example fixture initialization is restricted to the top-level page so it does not access storage in Netlify's sandboxed review frames.
+
+Final loading-race regression: Preview intercepts form submission immediately, before contact lookup finishes, so it cannot navigate or put the draft text into a URL. Manual phone entry remains usable while contacts load or if lookup fails.
