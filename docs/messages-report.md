@@ -1,6 +1,8 @@
 # LIVO Messages — Step 2
 
-Branch: `admin-messages`, from current main `7034738`. Open a draft PR into
+Branch: `admin-messages`, from current main `7034738`.
+
+[PR #44](https://github.com/alimacavid/livo/pull/44) · [Netlify example-data preview](https://deploy-preview-44--darling-marigold-ff0def.netlify.app/admin/messages?demo=1). Draft PR targets
 `v1.0` per AGENTS.md; do not merge.
 
 No live migrations were applied, no Edge Functions were deployed and no real
@@ -215,3 +217,12 @@ simulated. After rollout, use only your own test number for the real send check.
 References:
 [Supabase Edge authorization](https://supabase.com/docs/guides/functions/auth),
 [Twilio Messages API and status meanings](https://www.twilio.com/docs/messaging/api/message-resource).
+
+## Deployed preview verification
+
+- PR #44 preview: https://deploy-preview-44--darling-marigold-ff0def.netlify.app/admin/messages?demo=1
+- Netlify passed; all 35 normal HTML routes returned HTTP 200 (36 build pages including 404).
+- The full Messages browser suite passed against the deployed preview at 1440px and 390px, including crew/customer contact suggestions, error detail, confirmation focus/Esc, quiet-hours warning, partial simulated failures, and booking/Schedule/Team-up entry points. No external Supabase/Twilio requests were allowed.
+- Existing smart-search browser regression also passed on desktop and phone after the shared modal-portal/group change.
+- Deployed screenshots are outside the repo in `../messages-preview-screenshots/`: `messages-1440.png`, `messages-390.png`, `text-crew-1440.png`, `text-crew-390.png`, `text-confirm-1440.png`, `text-confirm-390.png`. Netlify's external review toolbar is hidden only in the isolated browser tests.
+- Example fixture initialization is restricted to the top-level page so it does not access storage in Netlify's sandboxed review frames.

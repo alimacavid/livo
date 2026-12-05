@@ -131,6 +131,7 @@ const messages = [{
         return r.abort();
       });
       await context.addInitScript(({ data, roster, messages }) => {
+        if (window.top !== window.self) return;
         sessionStorage.setItem("livo-admin-demo", JSON.stringify(data));
         sessionStorage.setItem("livo-admin-roster-v2", JSON.stringify(roster));
         sessionStorage.setItem(
@@ -138,6 +139,13 @@ const messages = [{
           JSON.stringify(messages),
         );
       }, { data, roster, messages });
+      await context.addInitScript(() => {
+        document.addEventListener('DOMContentLoaded', () => {
+          const style = document.createElement('style');
+          style.textContent = '[data-netlify-deploy-id]{display:none!important}';
+          document.head.append(style);
+        });
+      });
       const p = await context.newPage(), errors = [];
       p.on("pageerror", (e) => errors.push(e.message));
       p.on("dialog", () => {
