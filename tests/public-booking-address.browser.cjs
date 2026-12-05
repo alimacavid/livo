@@ -35,6 +35,10 @@ for(const width of [1280,390]) {
  } else {
   await address.fill('2789 Shaughnessy St');if(mode==='failure')await p.waitForFunction(()=>document.querySelector('#public-address-status').textContent.includes('unavailable'));else {await p.waitForTimeout(500);assert.equal(sdkCalls,0);}await unit.fill('1205');await city.fill('Port Coquitlam');await postal.fill('V3C 3A7');
  }
+ await address.fill('2789 Shaughnessy St');await city.fill('Toronto');await p.locator('#bk-next').click();
+ assert.equal(await p.locator('.bk-review').count(),0);assert((await p.locator('#e-city').innerText()).includes("Sorry, we don't serve Toronto yet"), JSON.stringify({city:await city.inputValue(),error:await p.locator('#e-city').innerText(),heading:await p.locator('#bk-view h1').innerText()}));assert.equal(await p.locator('#e-city a').getAttribute('href'),'#areas');
+ await check('Outside service area blocked');await p.screenshot({path:`../live-fixes-book-city-${width}.png`,fullPage:true});
+ await city.fill('North  Vancouver');assert.equal(await p.locator('#bk-total').innerText(),'$230');await city.fill('Coquitlam');assert.equal(await p.locator('#bk-total').innerText(),'$195');
  const finalCity=mode==='failure'?'Vancouver':'Port Coquitlam';await city.fill(finalCity);await postal.fill('v3c 3a7');await unit.evaluate(el=>{el.value='1'.repeat(21);el.dispatchEvent(new Event('input',{bubbles:true}));});await p.locator('#bk-next').click();assert((await p.locator('#e-unit').innerText()).includes('20 characters'));await unit.fill('1205');assert.equal(await unit.getAttribute('maxlength'),'20');
  await p.locator('#bk-next').click();await p.waitForSelector('.bk-review');assert((await p.locator('.bk-review').innerText()).includes('#1205 – 2789 Shaughnessy St, '+finalCity));await check('Review');
  await p.getByRole('button',{name:'Confirm booking',exact:true}).click();await p.waitForFunction(()=>document.body.textContent.includes('MOCK-ONLY'));

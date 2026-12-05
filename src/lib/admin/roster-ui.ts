@@ -1,3 +1,4 @@
+import { plural } from "./plural";
 import {livoConfirm} from "../livo-confirm";
 import {personSections,reviewSections} from "./person-profile";
 import {phoneControl} from "./phone-control";
@@ -249,7 +250,7 @@ export async function renderPeople() {
       peopleQuery=query;
       const matches=searchItems(peopleItems,query.length>=2?query:"");
       let visible=0;root().querySelectorAll<HTMLElement>("[data-person-card]").forEach(card=>{card.hidden=!matches.some(item=>item.id===card.dataset.personCard);if(!card.hidden)visible++;});
-      document.getElementById("people-search-count")!.textContent=visible+" matching people";
+      document.getElementById("people-search-count")!.textContent=plural(visible,"matching person","matching people");
     };
     attachSmartSearch(peopleSearch,{label:"People",items:()=>peopleItems.filter(item=>shown.some(p=>p.id===item.id)),onQuery:applySearch,onSelect:item=>{peopleSearch.value=item.label;applySearch(item.label);root().querySelector<HTMLElement>(`[data-person-card="${CSS.escape(item.id)}"]`)?.scrollIntoView({block:"nearest"});},onSeeAll:()=>document.querySelector(".people-grid")?.scrollIntoView({block:"start"})});
     applySearch(peopleQuery);

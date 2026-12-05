@@ -171,6 +171,7 @@ const COMMERCIAL_DIVS = ['commercial-cleaning', 'restaurant-kitchen-cleaning', '
 </style>
 
 <script>
+  import { serviceArea } from '../lib/service-area';
   import { attachAddressAutocomplete } from '../lib/admin/address-autocomplete';
   import { attachEmailShortcuts, validEmail } from '../lib/admin/email-shortcuts';
   import { formatAddress } from '../../supabase/functions/_shared/address';
@@ -293,8 +294,9 @@ const COMMERCIAL_DIVS = ['commercial-cleaning', 'restaurant-kitchen-cleaning', '
   const esc = (x: string) => x.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
   const money = (n: number) => '$' + Math.round(n).toLocaleString('en-CA');
 
-  const noTravelFee = () => D.noFeeCities.some(city => city.toLowerCase() === st.c.city.trim().toLowerCase());
-  const travelFee = () => st.c.city.trim() && !noTravelFee() ? D.travelFee : 0;
+  const area = () => serviceArea(st.c.city, D.noFeeCities, D.otherCities, D.travelFee);
+  const noTravelFee = () => area().supported && area().travel === 0;
+  const travelFee = () => area().travel;
   const recurringBlocked = () => st.div === 'house-cleaning' && ['weekly', 'biweekly'].includes(st.freq) && !!st.c.city && !noTravelFee();
   function totals() {
     const base = tier()?.price ?? 0;
@@ -703,7 +705,7 @@ const COMMERCIAL_DIVS = ['commercial-cleaning', 'restaurant-kitchen-cleaning', '
     if (te.textContent !== tot) { te.textContent = tot; te.classList.remove('bump'); void te.offsetWidth; te.classList.add('bump'); }
     $('#bk-travel').textContent = travelFee() ? `Travel fee: +${money(travelFee())}` : '';
     const travelStatus = document.getElementById('public-travel-status');
-    if (travelStatus) travelStatus.textContent = !st.c.city.trim() ? 'Enter the city to calculate travel.' : travelFee() ? `Travel fee: +${money(travelFee())}` : 'No travel fee for this city.';
+    if (travelStatus) travelStatus.textContent = !st.c.city.trim() ? 'Enter the city to calculate travel.' : !area().supported ? 'Choose a city in our service area.' : travelFee() ? `Travel fee: +${money(travelFee())}` : 'No travel fee for this city.';
     $('#bk-bathrooms').textContent = bathroomFee() > 0 ? `Bathrooms: +${money(bathroomFee())}${isQuote() ? ' in quote' : ''}` : '';
     $('#bk-was').textContent = !isQuote() && t.total !== t.sub ? money(t.sub) : '';
     const nx = $('#bk-next') as HTMLButtonElement;
@@ -881,12 +883,18 @@ const COMMERCIAL_DIVS = ['commercial-cleaning', 'restaurant-kitchen-cleaning', '
 
   const contactKeys = () => ['name', 'phone', 'email', ...(isAirbnb() ? ['propertyNickname', 'checkoutTime', 'checkinTime', 'entryMethod', 'entryInstructions'] : []), ...(isStrata() ? ['floors', 'sitePhone'] : [])];
   const MSG: Record<string, string> = { business: 'Enter the business name.', name: 'Enter your name.', phone: 'Enter a 10-digit mobile number.', email: 'Enter an email like name@example.com.', propertyNickname: 'Enter a property nickname.', checkoutTime: 'Enter the guest checkout time.', checkinTime: 'Enter a valid check-in time.', entryMethod: 'Choose an entry method.', entryInstructions: 'Enter entry instructions.', floors: 'Enter a whole number of floors above zero.', sitePhone: 'Enter a 10-digit on-site contact phone.', city: 'Enter the city.', unit: 'Unit / Suite must be 20 characters or fewer.', address: 'Enter the address where we should come.' };
-  const badFields = (keys: string[]) => keys.filter((k) => k === 'propertyNickname' || k === 'entryInstructions' ? !(st.c as any)[k].trim() : k === 'checkoutTime' ? !/^([01]\d|2[0-3]):[0-5]\d$/.test(st.c.checkoutTime) : k === 'checkinTime' ? !!st.c.checkinTime && !/^([01]\d|2[0-3]):[0-5]\d$/.test(st.c.checkinTime) : k === 'entryMethod' ? !ENTRY_METHODS.includes(st.c.entryMethod) : k === 'floors' ? !/^\d+$/.test(st.c.floors) || Number(st.c.floors) < 1 : k === 'sitePhone' ? !!st.c.sitePhone.trim() && !normPhone(st.c.sitePhone) : k === 'unit' ? st.c.unit.trim().length > 20 : k === 'city' ? !st.c.city.trim() : k === 'business' ? !st.c.business.trim() : k === 'name' ? !st.c.name.trim() : k === 'phone' ? !normPhone(st.c.phone) : k === 'email' ? !validEmail(st.c.email) : !st.c.address.trim());
+  const badFields = (keys: string[]) => keys.filter((k) => k === 'propertyNickname' || k === 'entryInstructions' ? !(st.c as any)[k].trim() : k === 'checkoutTime' ? !/^([01]\d|2[0-3]):[0-5]\d$/.test(st.c.checkoutTime) : k === 'checkinTime' ? !!st.c.checkinTime && !/^([01]\d|2[0-3]):[0-5]\d$/.test(st.c.checkinTime) : k === 'entryMethod' ? !ENTRY_METHODS.includes(st.c.entryMethod) : k === 'floors' ? !/^\d+$/.test(st.c.floors) || Number(st.c.floors) < 1 : k === 'sitePhone' ? !!st.c.sitePhone.trim() && !normPhone(st.c.sitePhone) : k === 'unit' ? st.c.unit.trim().length > 20 : k === 'city' ? !area().supported : k === 'business' ? !st.c.business.trim() : k === 'name' ? !st.c.name.trim() : k === 'phone' ? !normPhone(st.c.phone) : k === 'email' ? !validEmail(st.c.email) : !st.c.address.trim());
   function checkFields(keys: string[]) {
     const bad = badFields(keys);
     keys.forEach((k) => {
       const inp = document.getElementById('c-' + k); const e = document.getElementById('e-' + k);
-      inp?.setAttribute('aria-invalid', String(bad.includes(k))); if (e) e.textContent = bad.includes(k) ? MSG[k] : '';
+      inp?.setAttribute('aria-invalid', String(bad.includes(k))); if (e) {
+        e.textContent = bad.includes(k) ? MSG[k] : '';
+        if (k === 'city' && bad.includes(k) && st.c.city.trim()) {
+          e.textContent = `Sorry, we don't serve ${st.c.city.trim()} yet `;
+          const areas = document.createElement('a'); areas.href = '#areas'; areas.textContent = 'Areas'; areas.className = 'underline font-semibold'; e.append(areas);
+        }
+      }
     });
     if (bad.length) document.getElementById('c-' + bad[0])?.focus();
     return !bad.length;
@@ -900,7 +908,6 @@ const COMMERCIAL_DIVS = ['commercial-cleaning', 'restaurant-kitchen-cleaning', '
     const phone = normPhone(c.phone);
     // fields live on earlier screens: send the customer back to the first one that needs fixing
     if (badFields(contactKeys()).length) { go('contact'); checkFields(contactKeys()); return; }
-    if (badFields(['city']).length) { go('city'); checkFields(['city']); return; }
     if (badFields(['address', 'city', 'unit']).length) { go('address'); checkFields(['address', 'city', 'unit']); return; }
 
     const d = div(), s = sub()!, tr = tier()!, f = freq(), t = totals(), quote = isQuote();

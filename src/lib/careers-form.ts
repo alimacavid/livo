@@ -21,6 +21,24 @@ const form = document.querySelector<HTMLFormElement>("#careers-form")!,
   back = form.querySelector<HTMLButtonElement>("[data-step-back]")!,
   submit = form.querySelector<HTMLButtonElement>("[type=submit]")!,
   steps = [...form.querySelectorAll<HTMLElement>("[data-form-step]")];
+// Browsers sometimes consider a control visible even when a sticky header covers it.
+function keepFocusedControlVisible() {
+  const control = document.activeElement;
+  if (!(control instanceof HTMLElement) || !form.contains(control)) return;
+  requestAnimationFrame(() => {
+    const rect = control.getBoundingClientRect();
+    const headerBottom = document.querySelector('header')?.getBoundingClientRect().bottom || 0;
+    const viewport = window.visualViewport;
+    const top = Math.max(headerBottom, viewport?.offsetTop || 0) + 16;
+    const actions = form.querySelector<HTMLElement>('.careers-form-actions')!;
+    const sticky = ['sticky', 'fixed'].includes(getComputedStyle(actions).position);
+    const bottom = Math.min((viewport?.offsetTop || 0) + (viewport?.height || innerHeight), sticky ? actions.getBoundingClientRect().top : innerHeight) - 16;
+    if (rect.top < top) window.scrollBy({top: rect.top - top, behavior: 'instant'});
+    else if (rect.bottom > bottom) window.scrollBy({top: rect.bottom - bottom, behavior: 'instant'});
+  });
+}
+form.addEventListener('focusin', keepFocusedControlVisible);
+window.visualViewport?.addEventListener('resize', keepFocusedControlVisible);
 const selections = {
     skills: new Set<string>(),
     days: new Set<string>(),

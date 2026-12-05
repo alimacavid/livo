@@ -13,11 +13,17 @@ export const demo =
   !production && new URLSearchParams(location.search).get("demo") === "1";
 // Fixture mode never instantiates the client (including automatic session refresh).
 // Only the public project key. Authorization is enforced by RLS, never this key.
+const projectUrl = "https://dlzmkkmnmrbvxoazzbpi.supabase.co";
+const publicKey = "sb_publishable_N2r6vtxFsDM-SMLNX3D7kg_f01dhskT";
+// Recovery tokens never replace the normal admin session or persist to disk.
+export const createRecoveryClient = () => createClient(projectUrl, publicKey, {
+  auth: {storageKey: 'livo-admin-recovery', persistSession: false, autoRefreshToken: false, detectSessionInUrl: false},
+});
 export const db = demo
   ? null!
   : createClient(
-      "https://dlzmkkmnmrbvxoazzbpi.supabase.co",
-      "sb_publishable_N2r6vtxFsDM-SMLNX3D7kg_f01dhskT",
+      projectUrl,
+      publicKey,
       {
         auth: {
           storageKey: "livo-admin-auth",
