@@ -1,3 +1,4 @@
+import { plural } from "./plural.ts";
 import { searchItems, highlightParts, type SearchItem } from "./search-model";
 export type { SearchItem } from "./search-model";
 let serial = 0;
@@ -209,7 +210,7 @@ export function attachSmartSearch(input: HTMLInputElement, options: Options) {
       all.setAttribute("role", "option");
       all.setAttribute("aria-selected", "false");
       all.className = "smart-option smart-see-all";
-      all.textContent = `See all results (${matches.length})`;
+      all.textContent = matches.length === 1 ? "See 1 result" : `See all results (${matches.length})`;
       all.onpointerdown = (e) => e.preventDefault();
       all.onclick = () => choose(shown.length);
       popup.append(all);
@@ -218,7 +219,7 @@ export function attachSmartSearch(input: HTMLInputElement, options: Options) {
     input.setAttribute("aria-expanded", "true");
     position();
     status.textContent =
-      matches.length + " results. Use arrow keys and Enter to choose.";
+      plural(matches.length, "result") + ". Use arrow keys and Enter to choose.";
   };
   const update = async (request: number) => {
     if (input.value.trim().length < 2) {

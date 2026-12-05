@@ -1953,7 +1953,8 @@ progress::-webkit-progress-value {
   .login {
     margin: 16px 0;
   }
-  [data-page="login"] .mobile-tabs {
+  [data-page="login"] .mobile-tabs,
+  [data-page="reset"] .mobile-tabs {
     display: none;
   }
   .panel {

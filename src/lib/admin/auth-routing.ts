@@ -5,7 +5,7 @@ export function adminReturnPath(value: string | null): string {
     if (
       url.origin !== "https://admin.invalid" ||
       !/^\/admin(?:\/|$)/.test(url.pathname) ||
-      /^\/admin\/login(?:\/|$)/.test(url.pathname)
+      /^\/admin\/(?:login|reset)(?:\/|$)/.test(url.pathname)
     )
       return "/admin";
     return url.pathname + url.search + url.hash;

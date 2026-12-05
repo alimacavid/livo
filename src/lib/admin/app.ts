@@ -1,3 +1,5 @@
+import { plural } from "./plural";
+import { passwordRecovery } from "./password-recovery";
 import {phoneControl,installPhoneControls} from "./phone-control";
 import {loadRoster} from "./roster-data";
 import {setPhotoRoster,teamPhotos} from "./team-photos";
@@ -251,7 +253,7 @@ function today() {
         `<div class="attention-row">${icon("clock")}${link(detailPath(b), `<span>${esc(data.staff.find((s) => s.id === b.crew_lead_id)?.name || "Unassigned crew")}<small>${lateMinutes(b)} min late</small></span>${icon("arrow")}`)}</div>`,
     ),
     d.quotes
-      ? `<div class="attention-row amber-row">${icon("message")}${link("/admin/bookings?tab=quotes", `<span>${d.quotes} quote requests</span>${icon("arrow")}`)}</div>`
+      ? `<div class="attention-row amber-row">${icon("message")}${link("/admin/bookings?tab=quotes", `<span>${plural(d.quotes, 'quote request')}</span>${icon("arrow")}`)}</div>`
       : "",
     d.unpaid.length
       ? `<div class="attention-row amber-row">${icon("tag")}${link("/admin/bookings?unpaid=1", `<span>${d.unpaid.length} unpaid job${d.unpaid.length === 1 ? "" : "s"} · ${money(d.unpaidTotal)}<small>All dates</small></span>${icon("arrow")}`)}</div>`
@@ -357,7 +359,7 @@ function bookingList() {
         b.setAttribute("aria-pressed", String(b.dataset.sort === sortOrder())),
       );
     $("result-count").textContent =
-      `${rows.length} results · ${data.bookings.filter(b => activeTab === "archive" ? !!b.archived_at : !b.archived_at).length} loaded${activeTab === "all" ? " · All dates and categories" : ""}`;
+      `${plural(rows.length, 'result')} · ${data.bookings.filter(b => activeTab === "archive" ? !!b.archived_at : !b.archived_at).length} loaded${activeTab === "all" ? " · All dates and categories" : ""}`;
     const filteredEmpty = !rows.length && !!(from || to || s || pay || ($("archive-search") as HTMLInputElement).value);
     $("results").innerHTML = filteredEmpty
       ? '<div class="empty filter-empty"><p>No jobs match these filters</p><button type="button" id="clear-filters">Clear filters</button></div>'
@@ -675,12 +677,12 @@ function customers() {
     const q = ($("search") as HTMLInputElement).value.trim();
     const matches = searchItems(customerSearchItems(data),q.length>=2?q:"");
     const rows = customerRows(data).filter(c=>matches.some(m=>m.id===c.phone));
-    $("result-count").textContent = `${rows.length} customers`;
+    $("result-count").textContent = `${plural(rows.length, 'customer')}`;
     $("results").innerHTML = rows.length
       ? rows
           .map(
             (c) =>
-              `<article class="panel customer-row"><div><h2>${link(customerPath(c.phone), esc(c.name || c.phone))}</h2><p>${phoneControl(c.phone,c.name)} · ${esc(c.email)}</p></div><div>${(data.details.find((d) => d.phone === c.phone)?.tags || []).map((t) => `<span class="chip">${esc(t)}</span>`).join(" ")}<p class="muted">${history(data, c.phone, c.id).length} requests</p></div></article>`,
+              `<article class="panel customer-row"><div><h2>${link(customerPath(c.phone), esc(c.name || c.phone))}</h2><p>${phoneControl(c.phone,c.name)} · ${esc(c.email)}</p></div><div>${(data.details.find((d) => d.phone === c.phone)?.tags || []).map((t) => `<span class="chip">${esc(t)}</span>`).join(" ")}<p class="muted">${plural(history(data, c.phone, c.id).length, 'request')}</p></div></article>`,
           )
           .join("")
       : '<p class="empty">No customers match.</p>';
@@ -717,7 +719,7 @@ async function renderSearchResults(){
  content.innerHTML='<label class="field">Search all admin<input id="all-search" type="search"/></label><p id="all-search-count" role="status"></p><div id="all-search-results"></div>';
  const input=$("all-search") as HTMLInputElement;input.value=new URLSearchParams(location.search).get("q")||"";
  const items=await globalSearchItems(data);
- const show=()=>{const query=input.value.trim(),matches=query.length>=2?searchItems(items,query):[];$("all-search-count").textContent=query.length>=2?`${matches.length} results`:"Type at least 2 characters.";$("all-search-results").replaceChildren();
+ const show=()=>{const query=input.value.trim(),matches=query.length>=2?searchItems(items,query):[];$("all-search-count").textContent=query.length>=2?`${plural(matches.length, 'result')}`:"Type at least 2 characters.";$("all-search-results").replaceChildren();
   for(const group of ["Customers","Bookings","People","Archived bookings"]){const groupItems=matches.filter(item=>(item.archived?"Archived bookings":item.group)===group);if(!groupItems.length)continue;const section=document.createElement("section");section.className="panel search-results-group";const title=document.createElement("h2");title.textContent=group;section.append(title);for(const item of groupItems){const link=document.createElement("a");link.className="smart-result-link"+(item.archived?" smart-archived":"");link.href=adminHref(item.href!);const label=document.createElement("div");appendHighlight(label,item.label,query);const detail=document.createElement("small");appendHighlight(detail,searchDetail(item,query),query);link.append(label,detail);section.append(link);}$("all-search-results").append(section);}
  };
  attachSmartSearch(input,{label:"All admin",items:()=>items,grouped:true,onQuery:show,onSelect:item=>location.assign(adminHref(item.href!)),onSeeAll:show});show();
@@ -769,7 +771,7 @@ async function login() {
     location.replace("/");
     return;
   }
-  content.innerHTML = `<section class="panel login"><h2>Admin sign in</h2><p class="muted">Use your LIVO admin email and password.</p><form id="login-form"><label class="field">Email<input name="email" type="email" autocomplete="username" required/></label><label class="field">Password<input name="password" type="password" autocomplete="current-password" required/></label><label class="login-remember"><input type="checkbox" name="remember" checked/>Keep me signed in</label><button class="primary" type="submit">Sign in</button></form>${!["livoland.com", "www.livoland.com"].includes(location.hostname) ? '<p class="login-note"><a href="/admin?demo=1">Explore example data →</a><br/>Fixture mode makes no Supabase requests.</p>' : ""}</section>`;
+  content.innerHTML = `<section class="panel login"><h2>Admin sign in</h2><p class="muted">Use your LIVO admin email and password.</p><form id="login-form"><label class="field">Email<input name="email" type="email" autocomplete="username" required/></label><label class="field">Password<input name="password" type="password" autocomplete="current-password" required/></label><label class="login-remember"><input type="checkbox" name="remember" checked/>Keep me signed in</label><button class="primary" type="submit">Sign in</button></form><p><a href="/admin/login?recovery=1">Forgot password?</a></p>${!["livoland.com", "www.livoland.com"].includes(location.hostname) ? '<p class="login-note"><a href="/admin?demo=1">Explore example data →</a><br/>Fixture mode makes no Supabase requests.</p>' : ""}</section>`;
   feedback.textContent = "";
   content.hidden = false;
   const form = $("login-form") as HTMLFormElement;
@@ -834,6 +836,13 @@ async function boot() {
   document
     .querySelector("[data-signout]")
     ?.addEventListener("click", () => $("logout").click());
+  if (page === "reset" || (page === "login" && new URLSearchParams(location.search).has("recovery"))) {
+    if (page === "reset") window.addEventListener("hashchange", () => {
+      if (location.hash) void passwordRecovery(true, content, feedback);
+    });
+    await passwordRecovery(page === "reset", content, feedback);
+    return;
+  }
   if (page === "login") {
     await login();
     return;

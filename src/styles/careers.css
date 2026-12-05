@@ -1048,3 +1048,8 @@
 .careers-chips:has(.careers-session-chip) > .careers-quick-chip {
   flex-basis: 100%;
 }
+
+/* Keyboard scrolling must leave controls clear of the sticky site header/actions. */
+html:has(.careers-page) { scroll-padding-top: 100px; scroll-padding-bottom: 110px; }
+.careers-page :is(button,input,textarea,summary,[tabindex]) { scroll-margin-top: 100px; scroll-margin-bottom: 110px; }
+.careers-day-chips > button { min-width: 48px; min-height: 48px; }

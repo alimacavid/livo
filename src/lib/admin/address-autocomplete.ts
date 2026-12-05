@@ -1,3 +1,4 @@
+import { plural } from "./plural.ts";
 type Component = {longText: string; shortText?: string; types: string[]};
 type Place = {formattedAddress?: string; addressComponents?: Component[]; fetchFields(options:{fields:string[]}):Promise<unknown>};
 type Prediction = {text:{toString():string}; toPlace():Place};
@@ -66,7 +67,7 @@ export function attachAddressAutocomplete(options:{input:HTMLInputElement;city:H
       container.append(list);
       if(results.length){const logo=document.createElement('img');logo.src='https://maps.gstatic.com/mapfiles/api-3/images/powered-by-google-on-white3.png';logo.alt='Powered by Google';logo.width=120;logo.height=14;container.append(logo);}
       container.hidden=!results.length;input.setAttribute('aria-expanded',String(!!results.length));
-      status.textContent=results.length?`${results.length} address suggestions. Use arrow keys and Enter to choose.`:'No suggestions. You can enter the address details manually.';
+      status.textContent=results.length?`${plural(results.length, "address suggestion")}. Use arrow keys and Enter to choose.`:'No suggestions. You can enter the address details manually.';
     }catch{if(request===version)manual();}
   };
   input.addEventListener('input',()=>{
