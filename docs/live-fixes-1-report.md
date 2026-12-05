@@ -1,6 +1,6 @@
 # Live fixes 1
 
-Branch `live-fixes-1`, from main `93e4ed2`. No merge, SQL application, function deployment, live booking/application submission, recovery email, or live password change.
+Branch `live-fixes-1`, from main `93e4ed2`. Draft [PR #43](https://github.com/alimacavid/livo/pull/43), targeting `v1.0` as required by AGENTS.md. [Netlify preview](https://deploy-preview-43--darling-marigold-ff0def.netlify.app). No merge, SQL application, function deployment, live booking/application submission, recovery email, or live password change.
 
 ## Public booking
 
@@ -83,3 +83,13 @@ Tests cover final-city rejection and travel recalculation, singular counts, mini
 - `tests/admin-plurals.browser.cjs`: singular CRM, request, booking-list and suggestion wording.
 
 Screenshots and test logs are outside the repository. Desktop and 390px phone screenshots cover the blocked-city message, careers focus, recovery form/success message and singular CRM count. Recovery screenshots use mocked sessions, not a real password reset.
+
+### Verified results
+
+- Build: 35 HTML pages including the 404 page; all 34 normal routes returned HTTP 200 on the deployed preview.
+- 107 unit tests passed.
+- Booking address/review/payload regression passed at 1280px and 390px, with mocked Places responses and booking sends. Toronto cannot advance; final-city travel switches correctly.
+- Password recovery, CRM/bookings count wording and all careers steps passed at 1440px and 390px against the deployed preview. Recovery Auth calls were fully mocked; admin list checks used example data.
+- Axe WCAG 2.2 AA: zero violations in tested booking/recovery states and all three careers steps. No horizontal overflow in tested states. All 16 reverse-tab targets stayed uncovered, including Sun. These are browser viewport/keyboard tests, not a physical-phone software-keyboard test.
+- Deployed screenshots: outside the repo in `../live-fixes-1-preview/` (recovery, careers focus and CRM); final-city screenshots in `../live-fixes-book-city-1280.png` and `../live-fixes-book-city-390.png`. Netlify's external review drawer is hidden only in the isolated careers/booking test browsers; no production UI is hidden.
+- No end-to-end real reset email was requested. The production redirect means that final email delivery/password-change testing must wait until release and the Auth settings above are configured.

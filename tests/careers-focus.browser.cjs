@@ -10,6 +10,8 @@ const artifact=process.env.LIVO_ARTIFACT_DIR||'..';
   await context.route('**/*',route=>new URL(route.request().url()).origin===new URL(base).origin?route.continue():route.abort());
   const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto(base+'/careers');
+  // Hide Netlify's external review drawer in the isolated test browser only.
+  await page.addStyleTag({content:'[data-netlify-deploy-id]{display:none!important}'});
   const check=async()=>{
    await page.addScriptTag({path:process.env.LIVO_AXE_PATH||'../audit-axe.min.js'});
    assert.deepEqual(await page.evaluate(async()=> (await axe.run(document,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}})).violations.map(v=>({id:v.id,targets:v.nodes.map(n=>n.target)}))),[]);

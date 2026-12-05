@@ -1,12 +1,10 @@
 // No live Auth requests: recovery emails, passwords and sessions are all mocked.
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
 const {chromium} = require(process.env.LIVO_PLAYWRIGHT_MODULE || 'playwright');
 const base = process.env.ADMIN_BASE || 'http://127.0.0.1:4342';
 const artifact = process.env.LIVO_ARTIFACT_DIR || '..';
 const user = {id:'00000000-0000-4000-8000-000000000001',aud:'authenticated',role:'authenticated',email:'admin@example.com',app_metadata:{role:'admin'},user_metadata:{},created_at:new Date().toISOString()};
 const token = Buffer.from('{"alg":"HS256","typ":"JWT"}').toString('base64url')+'.'+Buffer.from(JSON.stringify({sub:user.id,exp:Math.floor(Date.now()/1000)+3600,role:'authenticated'})).toString('base64url')+'.c2lnbmF0dXJl';
-const session = {access_token:token,refresh_token:'mock-recovery',expires_in:3600,token_type:'bearer',user};
 const hash = '#type=recovery&access_token='+token+'&refresh_token=mock-recovery';
 const neutral = "If this email belongs to a LIVO admin, we've sent a reset link.";
 (async()=>{
