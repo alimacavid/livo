@@ -1,0 +1,19 @@
+---
+import '../styles/admin.css';
+import Navigation from '../components/admin/Navigation.astro';
+import logoWhite from '../assets/logo-footer.png';
+import { icon } from '../lib/admin/icons';
+const { title, page } = Astro.props;
+---
+<!doctype html>
+<html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><meta name="robots" content="noindex,nofollow"/><title>{title} · LIVO Admin</title></head>
+<body data-page={page}>
+  <a class="skip" href="#main">Skip to content</a>
+  <Navigation page={page}/>
+  <main id="main">
+   <header class="heading admin-header"><a class="brand mobile-brand" data-nav href="/admin" aria-label="LIVO Admin"><img src={logoWhite.src} width="94" height="40" alt="LIVO"/></a><div class="header-title"><div class="admin-title-line"><h1 id="page-heading">{page==='today'?'Good afternoon, Ali':title}</h1><span class="preview-tag" id="preview-tag" hidden>Preview</span></div><p id="date-label"></p></div><div class="header-tools"><label class="header-search"><Fragment set:html={icon('search')}/><input id="admin-top-search" type="search" aria-label="Search all admin" placeholder="Search customers, bookings, people" disabled/></label><button class="icon-button mobile-search" id="open-admin-search" type="button" disabled aria-label="Open admin search" aria-expanded="false"><Fragment set:html={icon('search')}/></button><button class="icon-button bell" disabled aria-label="Notifications (coming soon)" title="Notifications coming soon"><Fragment set:html={icon('bell')}/></button><button class="icon-button help" disabled aria-label="Help (coming soon)" title="Help coming soon"><Fragment set:html={icon('help')}/></button></div></header>
+   <div id="environment" hidden></div><p id="feedback" role="status" aria-live="polite">Checking your session…</p><div id="content" hidden></div><noscript>JavaScript is required to sign in and use LIVO Admin.</noscript>
+   <slot />
+  </main>
+  <script>import '../lib/admin/app';</script>
+</body></html>

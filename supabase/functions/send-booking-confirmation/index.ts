@@ -1,4 +1,4 @@
-// LIVO — send-booking-confirmation (2026-11-23: estimates, location and preparation in confirmations)
+// LIVO — send-booking-confirmation (2026-12-04: public session locks preflight + 409; based on live v12)
 // Stores a booking OR a quote request, saves the customer's details when they
 // asked for it, and sends text + email confirmations (customer) and a new-job
 // alert with photo links (LIVO).
@@ -8,6 +8,7 @@
 //          LIVO_ALERT_PHONE, LIVO_ALERT_EMAIL (where new-job alerts go)
 //          SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY (auto-injected)
 
+import { formatAddress } from "../_shared/address.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const cors = {
@@ -18,18 +19,29 @@ const cors = {
 const money = (n: number) => "$" + Math.round(n);
 const clip = (s: unknown, n = 500) => (typeof s === "string" ? s.trim().slice(0, n) : "");
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+const UNAVAILABLE = "That time is no longer available. Please choose another.";
 
 interface Item { svcName: string; group: string; size: string; freq: string; price: number }
 interface Payload {
   kind?: "booking" | "quote"; segment?: "residential" | "commercial";
-  name: string; email: string; phone: string; business?: string;
-  address?: string; access?: string; date: string; time: string;
+  name: string; email: string; phone: string; business?: string; propertyNickname?: string;
+  address?: string; city?: string; postal_code?: string; unit?: string; access?: string; date: string; time: string;
   div?: string; sub?: string; tier?: string; service?: string;
   items: Item[]; total: number; firstTime: boolean;
   description?: string; notes?: string;
   photos?: string[]; save?: boolean; placeId?: string; session?: string;
+  home?: { tier: string; fullBathrooms: number; halfBathrooms: number; city?: string };
   prep?: string[]; estimate?: number | null; location?: string;
 }
+const addressOf = (p: Payload) => formatAddress({ address: clip(p.address, 300), city: clip(p.city, 120), unit: clip(p.unit, 20) });
+// Optional structured home details, saved only with the customer's home.
+const homeOf = (p: Payload) => {
+  const h = p.home;
+  if (!h || !['studio', '1bed', '2bed', '3bed', '4bed'].includes(h.tier) ||
+      !Number.isInteger(h.fullBathrooms) || h.fullBathrooms < 0 || h.fullBathrooms > 99 ||
+      !Number.isInteger(h.halfBathrooms) || h.halfBathrooms < 0 || h.halfBathrooms > 99) return null;
+  return { tier: h.tier, fullBathrooms: h.fullBathrooms, halfBathrooms: h.halfBathrooms, city: clip(h.city, 80) };
+};
 // "Get ready for your crew" lines sent by the website (src/data/services.ts PREP); max 6, short text only
 const prepOf = (p: Payload) => (Array.isArray(p.prep) ? p.prep : []).map((x) => clip(x, 140)).filter(Boolean).slice(0, 6);
 
@@ -38,34 +50,30 @@ const estimateText = (p: Payload, estimate: number) => money(estimate) + (p.segm
 const locationOf = (p: Payload) => clip(p.location, 160);
 const serviceOf = (p: Payload) => clip(p.service, 120) || clip(p.items[0]?.group, 120);
 
+const SMS_FOOTER = "Questions? Call 888-802-LIVO.";
+function shortSms(body: string) {
+  const clean = body.replace(/[–—]/g, "-").replace(/\s*·\s*/g, ", ").replace(/[‘’]/g, "'").replace(/\s+/g, " ").trim();
+  const budget = 160 - "LIVO: ".length - 1 - SMS_FOOTER.length;
+  const text = clean.length <= budget ? clean : clean.slice(0, budget - 3).trimEnd() + "...";
+  return `LIVO: ${text} ${SMS_FOOTER}`;
+}
 function customerSms(kind: string, ref: string, when: string, p: Payload) {
-  const service = serviceOf(p), estimate = estimateOf(p);
-  if (kind === "quote") return [
-    `LIVO: quote request received #${ref} for ${service}.`,
-    estimate != null ? `Rough price from ${estimateText(p, estimate)}. Final price confirmed on site.` : "",
-    "We'll text your quote, usually the same day. Questions? 888-802-LIVO",
-  ].filter(Boolean).join("\n");
-  return [
-    `LIVO: booking received #${ref}`,
-    when,
-    `${service} · ${money(p.total)}, pay after the job`,
-    "We'll text you to confirm your crew.",
-    prepOf(p).length ? `Get ready: ${prepOf(p).slice(0, 2).join(" ")}` : "",
-    "Full list in your email. Questions? 888-802-LIVO",
-  ].filter(Boolean).join("\n");
+  if (kind === "quote") return shortSms(`Quote request #${ref} received. We'll contact you with your quote. Details by email.`);
+  return shortSms(`Booking #${ref} received. ${when}. Total ${money(p.total)}. Details by email.`);
 }
 
-function alertSms(kind: string, ref: string, when: string, p: Payload, photoCount: number) {
-  const estimate = estimateOf(p);
-  return [
-    `NEW ${kind.toUpperCase()} #${ref} · ${p.segment === "commercial" ? "commercial" : "residential"}`,
-    serviceOf(p),
-    `${clip(p.business, 60) || p.name} · ${p.phone}`,
-    when,
-    locationOf(p) ? `Location: ${locationOf(p)}` : "",
-    kind === "quote" && estimate != null ? `Rough price from ${estimateText(p, estimate)}` : "",
-    photoCount ? `${photoCount} photos — see email` : "",
-  ].filter(Boolean).join("\n");
+function alertSms(kind: string, ref: string, when: string, p: Payload, _photoCount: number) {
+  const plain = (value: string) => value.replace(/[–—]/g, "-").replace(/\s*·\s*/g, ", ").replace(/[‘’]/g, "'").replace(/\s+/g, " ").trim();
+  const part = (value: string, limit: number) => plain(value).slice(0, limit).replace(/[.,\s]+$/, "");
+  const city = part(p.city || p.home?.city || (p.address?.includes(",") ? p.address.split(",").pop()! : ""), 25);
+  const name = part(p.name, 32);
+  const dateTime = kind === "booking" ? part(when.replace(/^([A-Za-z]{3}),\s*/, "$1 "), 36) : "";
+  const prefix = `LIVO: New ${kind === "quote" ? "quote request" : "booking"} #${ref}.`;
+  const ending = [dateTime, city, name].filter(Boolean).map(value => `${value}.`).join(" ");
+  const serviceBudget = 160 - prefix.length - ending.length - 3;
+  const service = plain(serviceOf(p));
+  const shortService = service.length <= serviceBudget ? service : service.slice(0, serviceBudget - 3).trimEnd() + "...";
+  return `${prefix} ${shortService}${shortService.endsWith(".") ? "" : "."} ${ending}`;
 }
 
 async function sha256(s: string) {
@@ -75,15 +83,27 @@ async function sha256(s: string) {
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+  if (req.method !== "POST") return json({ error: "Use POST." }, 405);
   try {
     const body = (await req.json()) as Payload;
     if (!body?.name || !body?.email || !/^\+1\d{10}$/.test(body?.phone ?? "")) return json({ error: "Missing name, email, or phone." }, 400);
     if (!Array.isArray(body.items) || body.items.length === 0 || body.items.length > 20) return json({ error: "No services in order." }, 400);
+    if (body.unit != null && (typeof body.unit !== "string" || body.unit.trim().length > 20)) return json({ error: "Unit / Suite must be 20 characters or fewer." }, 400);
     const kind = body.kind === "quote" ? "quote" : "booking";
     const segment = body.segment === "commercial" ? "commercial" : "residential";
     const photos = (body.photos ?? []).filter((p) => /^incoming\/\d{4}-\d{2}-\d{2}\/[a-f0-9]{8,64}\.jpg$/.test(p)).slice(0, 10);
 
     const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+
+    // Session-lock preflight (the database trigger is authoritative; this avoids
+    // saving customer/place or sending messages for a locked session).
+    if (body.date) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(body.date)) return json({ error: "Choose a valid date." }, 400);
+      const session = ({ "Early Turnover": "Morning", "Standard Turnover": "Midday", "Late Turnover": "Afternoon" } as Record<string, string>)[body.time] || body.time;
+      const { data: slots, error } = await db.rpc("public_session_availability", { p_service: `${body.div}/${body.sub}`, p_from: body.date, p_to: body.date });
+      if (error) return json({ error: "Availability could not be checked. Please try again." }, 503);
+      if (!slots?.some((s: { session: string; available: boolean }) => s.session === session && s.available)) return json({ error: UNAVAILABLE }, 409);
+    } else if (kind === "booking") return json({ error: "Choose a valid date." }, 400);
 
     // ---- saved customer (only if asked, or already signed in) ----
     let customerId: string | null = null; let placeId: string | null = null;
@@ -91,6 +111,7 @@ Deno.serve(async (req) => {
       const { data: s } = await db.from("customer_sessions").select("customer_id").eq("token_hash", await sha256(body.session)).gt("expires_at", new Date().toISOString()).maybeSingle();
       customerId = s?.customer_id ?? null;
     }
+    const authenticatedCustomerId = customerId;
     if (body.save || customerId) {
       if (!customerId) {
         const { data: existing } = await db.from("customers").select("id").eq("phone", body.phone).maybeSingle();
@@ -103,14 +124,14 @@ Deno.serve(async (req) => {
         await db.from("customers").update({ name: clip(body.name, 120), email: clip(body.email, 200), company: clip(body.business, 120) || undefined, updated_at: new Date().toISOString() }).eq("id", customerId);
       }
       if (customerId) {
-        const addr = clip(body.address, 300);
+        const addr = clip(addressOf(body), 300);
         const { data: own } = body.placeId ? await db.from("places").select("id").eq("id", body.placeId).eq("customer_id", customerId).maybeSingle() : { data: null };
         const { data: same } = own ? { data: own } : await db.from("places").select("id").eq("customer_id", customerId).ilike("address", addr).maybeSingle();
-        if (same) { placeId = same.id; if (body.access && body.session) await db.from("places").update({ access_notes: clip(body.access, 300) }).eq("id", placeId); }
+        if (same) { placeId = same.id; if (authenticatedCustomerId && (body.access || homeOf(body) || body.propertyNickname)) await db.from("places").update({ ...(body.propertyNickname ? { label: clip(body.propertyNickname, 60) } : {}), ...(body.access ? { access_notes: clip(body.access, 300) } : {}), ...(homeOf(body) ? { home_details: homeOf(body) } : {}) }).eq("id", placeId).eq("customer_id", customerId); }
         else if (addr) {
           const { count } = await db.from("places").select("id", { count: "exact", head: true }).eq("customer_id", customerId);
-          const label = clip(body.business, 60) || (segment === "commercial" ? "Business" : (count ?? 0) ? `Home ${(count ?? 0) + 1}` : "Home");
-          const { data: p } = await db.from("places").insert({ customer_id: customerId, label, address: addr, segment, business: clip(body.business, 120) || null, access_notes: clip(body.access, 300) || null }).select("id").single();
+          const label = clip(body.propertyNickname, 60) || clip(body.business, 60) || (segment === "commercial" ? "Business" : (count ?? 0) ? `Home ${(count ?? 0) + 1}` : "Home");
+          const { data: p } = await db.from("places").insert({ customer_id: customerId, label, address: addr, segment, business: clip(body.business, 120) || null, access_notes: clip(body.access, 300) || null, home_details: homeOf(body) }).select("id").single();
           placeId = p?.id ?? null;
         }
       }
@@ -121,13 +142,14 @@ Deno.serve(async (req) => {
       kind, segment, division: clip(body.div, 60), sub_service: clip(body.sub, 80), tier: clip(body.tier, 40),
       customer_name: clip(body.name, 120), customer_email: clip(body.email, 200), customer_phone: body.phone,
       business_name: clip(body.business, 120) || null,
-      address: clip(body.address, 300) || null, access_notes: clip(body.access, 300) || null,
+      address: clip(body.address, 300) || null, unit: clip(body.unit, 20) || null, city: clip(body.city, 120) || null, postal_code: clip(body.postal_code, 20).toUpperCase() || null, access_notes: clip(body.access, 300) || null,
       visit_date: body.date, visit_time: clip(body.time, 40),
       items: body.items, total: kind === "quote" ? 0 : Math.max(0, Math.round(body.total)),
       first_time_discount: kind === "booking" && !!body.firstTime,
       description: clip(body.description, 2000) || null, notes: clip(body.notes, 1000) || null,
       photos, customer_id: customerId, place_id: placeId, status: "pending",
     }).select().single();
+    if (dbErr?.message?.includes("That time is no longer available")) return json({ error: UNAVAILABLE }, 409);
     if (dbErr) return json({ error: "Could not save request.", detail: dbErr.message }, 500);
 
     const ref = booking.id.slice(0, 8).toUpperCase();
@@ -197,7 +219,7 @@ const emailLine = (label: string, value?: string) => value ? `<tr><th scope="row
 
 function requestDetails(kind: string, when: string, p: Payload) {
   return `<table style="width:100%;border-collapse:collapse;font-size:14px;margin:12px 0">
-    ${emailLine("Service", serviceOf(p))}${emailLine(kind === "quote" ? "Preferred date" : "Date", when)}${emailLine("Address", clip(p.address, 300) || "Not provided")}${emailLine("Access notes", clip(p.access, 300))}${emailLine("Location", locationOf(p))}${emailLine("Photos sent", String(Array.isArray(p.photos) ? p.photos.length : 0))}
+    ${emailLine("Service", serviceOf(p))}${emailLine(kind === "quote" ? "Preferred date" : "Date", when)}${emailLine("Address", addressOf(p) || "Not provided")}${emailLine("Access notes", clip(p.access, 300))}${emailLine("Location", locationOf(p))}${emailLine("Photos sent", String(Array.isArray(p.photos) ? p.photos.length : 0))}
   </table>`;
 }
 
@@ -232,6 +254,6 @@ function customerHtml(kind: string, ref: string, when: string, p: Payload) {
 function alertHtml(kind: string, ref: string, when: string, p: Payload, links: string[]) {
   const estimate = estimateOf(p);
   return frame(`New ${esc(kind)} #${esc(ref)}`, `${esc(p.segment ?? "")} · ${esc(serviceOf(p))}`, `
-    <table style="font-size:14px">${emailLine("Name", p.name)}${emailLine("Business", p.business)}${emailLine("Phone", p.phone)}${emailLine("Email", p.email)}${emailLine("Address", p.address)}${emailLine("Access", p.access)}${emailLine("Location", locationOf(p))}${emailLine("When", when)}${emailLine("Size / quote", p.items[0].size)}${emailLine("How often", p.items[0].freq)}${kind === "booking" ? emailLine("Total", money(p.total)) : ""}${kind === "quote" && estimate != null ? emailLine("Rough price", `from ${estimateText(p, estimate)} (final price confirmed on site)`) : ""}${emailLine("Photos sent", String(Array.isArray(p.photos) ? p.photos.length : 0))}${emailLine("Description", p.description)}${emailLine("Notes", p.notes)}</table>
+    <table style="font-size:14px">${emailLine("Name", p.name)}${emailLine("Business", p.business)}${emailLine("Phone", p.phone)}${emailLine("Email", p.email)}${emailLine("Address", addressOf(p))}${emailLine("Access", p.access)}${emailLine("Location", locationOf(p))}${emailLine("When", when)}${emailLine("Size / quote", p.items[0].size)}${emailLine("How often", p.items[0].freq)}${kind === "booking" ? emailLine("Total", money(p.total)) : ""}${kind === "quote" && estimate != null ? emailLine("Rough price", `from ${estimateText(p, estimate)} (final price confirmed on site)`) : ""}${emailLine("Photos sent", String(Array.isArray(p.photos) ? p.photos.length : 0))}${emailLine("Description", p.description)}${emailLine("Notes", p.notes)}</table>
     ${links.length ? `<p style="margin-top:16px;font-weight:700">Photos (links work for 7 days)</p>${links.map((u, i) => `<a href="${esc(u)}" style="display:inline-block;margin:0 8px 8px 0">Photo ${i + 1}</a>`).join("")}` : ""}`);
 }

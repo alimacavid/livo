@@ -1,3 +1,5 @@
+import { formatAddress } from '../../supabase/functions/_shared/address.ts';
+import { PUBLIC_SESSIONS, vancouverToday } from './public-sessions.ts';
 // ─────────────────────────────────────────────────────────────
 //  LIVO — browser data layer (bookings, quotes, photos, sign-in)
 //
@@ -19,7 +21,31 @@ const ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZ
 export const LIVE = typeof location !== 'undefined' && ['livoland.com', 'www.livoland.com'].includes(location.hostname);
 export const TEST = !LIVE;
 
-export type Place = { id: string; label: string; address: string; segment: 'residential' | 'commercial'; business?: string; size?: string; access?: string };
+export { SLOT_UNAVAILABLE } from './public-sessions.ts';
+export type Availability = { date: string; session: string; available: boolean };
+export async function getAvailability(service: string, start: string, end: string): Promise<Availability[]> {
+  // Demo admin locks are isolated to this browser; real previews read the live RPC.
+  const state = TEST ? JSON.parse(sessionStorage.getItem('livo-admin-roster-v2') || 'null') : null;
+  if (state) {
+    const rows: Availability[] = [];
+    for (let d = new Date(start + 'T12:00:00Z'); d.toISOString().slice(0, 10) <= end; d.setUTCDate(d.getUTCDate() + 1)) {
+      const date = d.toISOString().slice(0, 10);
+      for (const session of PUBLIC_SESSIONS) rows.push({ date, session, available: date >= vancouverToday() && !state.blocks.some((b: any) => b.date === date && b.session === session && b.blocked && (b.scope === 'all' || b.service_id === service)) });
+    }
+    return rows;
+  }
+  const response = await fetch(`${SUPABASE_URL}/rest/v1/rpc/public_session_availability`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', apikey: ANON, Authorization: `Bearer ${ANON}` },
+    body: JSON.stringify({ p_service: service, p_from: start, p_to: end }),
+  });
+  const rows = await response.json();
+  if (!response.ok || !Array.isArray(rows)) throw new Error('Availability could not be checked. Please try again.');
+  // Whitelist the only three public fields, even if a response has extra fields.
+  return rows.map(r => ({ date: String(r.date), session: String(r.session), available: r.available === true }));
+}
+
+export type HomeDetails = { tier: string; fullBathrooms: number; halfBathrooms: number; city?: string };
+export type Place = { id: string; label: string; address: string; segment: 'residential' | 'commercial'; business?: string; size?: string; access?: string; home?: HomeDetails };
 export type Customer = { name: string; phone: string; email: string; company?: string };
 export type PastJob = { ref: string; date: string; service: string; div: string; sub: string; tier: string; total: number | null; kind: 'booking' | 'quote'; placeId?: string };
 export type Profile = { customer: Customer; places: Place[]; history: PastJob[] };
@@ -29,7 +55,8 @@ export type RequestPayload = {
   segment: 'residential' | 'commercial';
   name: string; email: string; phone: string;
   business?: string;
-  address: string; access?: string;
+  propertyNickname?: string;
+  address: string; city?: string; postal_code?: string; unit?: string; access?: string;
   date: string; time: string;
   div: string; sub: string; tier: string; service: string;
   items: { svcName: string; group: string; size: string; freq: string; price: number }[];
@@ -37,6 +64,7 @@ export type RequestPayload = {
   description?: string;
   notes?: string;
   save: boolean;           // customer ticked "Save my details"
+  home?: HomeDetails;
   placeId?: string;        // existing saved place used
   prep?: string[];         // "get ready" checklist for the confirmation text + email
 };
@@ -113,11 +141,14 @@ export async function sendRequest(p: RequestPayload, photos: File[], onProgress?
 function saveDemo(p: RequestPayload, ref: string) {
   const acc = store.get<Profile>(DEMO_KEY) ?? { customer: { name: '', phone: '', email: '' }, places: [], history: [] };
   acc.customer = { name: p.name, phone: p.phone, email: p.email, company: p.business || acc.customer.company };
-  let place = acc.places.find((x) => x.id === p.placeId) ?? acc.places.find((x) => x.address.toLowerCase() === p.address.toLowerCase());
+  const fullAddress = formatAddress(p);
+  let place = acc.places.find((x) => x.id === p.placeId) ?? acc.places.find((x) => x.address.toLowerCase() === fullAddress.toLowerCase());
   if (!place) {
-    place = { id: rid().slice(0, 10), label: p.business || (p.segment === 'commercial' ? 'Business' : acc.places.length ? `Home ${acc.places.length + 1}` : 'Home'), address: p.address, segment: p.segment, business: p.business, access: p.access };
+    place = { id: rid().slice(0, 10), label: p.propertyNickname?.trim().slice(0, 60) || p.business || (p.segment === 'commercial' ? 'Business' : acc.places.length ? `Home ${acc.places.length + 1}` : 'Home'), address: fullAddress, segment: p.segment, business: p.business, access: p.access };
     acc.places.push(place);
   } else if (p.access) place.access = p.access;
+  if (p.propertyNickname) place.label = p.propertyNickname.trim().slice(0, 60);
+  if (p.home) place.home = p.home;
   acc.history.unshift({ ref, date: p.date, service: p.service, div: p.div, sub: p.sub, tier: p.tier, total: p.kind === 'quote' ? null : p.total, kind: p.kind, placeId: place.id });
   store.set(DEMO_KEY, acc);
   store.set(SESSION_KEY, 'test-session');

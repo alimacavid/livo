@@ -1,0 +1,39 @@
+{
+  "id": "11111111-1111-4111-8111-000000000001",
+  "created_at": "2026-11-28T12:00:00+00:00",
+  "customer_name": "Example Customer",
+  "customer_email": "example@example.com",
+  "customer_phone": "+16045550101",
+  "visit_date": "2026-11-29",
+  "visit_time": "Morning",
+  "items": [
+    {
+      "svcName": "House Cleaning",
+      "group": "Residential",
+      "size": "2 Bedrooms",
+      "freq": "One-Time",
+      "price": 285
+    }
+  ],
+  "total": 285,
+  "first_time_discount": false,
+  "notes": null,
+  "status": "pending",
+  "kind": "booking",
+  "segment": null,
+  "division": null,
+  "sub_service": null,
+  "tier": null,
+  "business_name": null,
+  "address": null,
+  "access_notes": null,
+  "description": null,
+  "photos": [],
+  "customer_id": null,
+  "place_id": null,
+  "crew_lead_id": null,
+  "admin_notes": null,
+  "is_paid": null,
+  "paid_at": null,
+  "scheduled_start_at": null
+}

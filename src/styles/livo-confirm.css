@@ -1,0 +1,10 @@
+.livo-confirm{box-sizing:border-box;position:fixed;inset:0;margin:auto;width:min(480px,calc(100% - 32px));max-width:calc(100% - 32px);max-height:calc(100dvh - 32px);overflow:auto;border:1px solid #e6e0ed;border-radius:18px;padding:24px;color:#2e2934;background:#fff;font-family:Montserrat,Arial,sans-serif;box-shadow:0 16px 60px #24133630}
+.livo-confirm::backdrop{background:#24133699}
+.livo-confirm h2{font-size:21px;font-weight:650;line-height:1.35;margin:0 0 14px;color:#30243b}
+.livo-confirm p{font-size:14px;line-height:1.65;margin:0 0 24px;overflow-wrap:anywhere;color:#61566b}
+.livo-confirm-actions{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:10px}
+.livo-confirm button{appearance:none;display:inline-flex;align-items:center;justify-content:center;border:1px solid #ded9e3;border-radius:12px;min-height:46px;padding:11px 18px;font:600 14px/1.4 Montserrat,Arial,sans-serif;cursor:pointer;background:#f0edf3;color:#4e4558}
+.livo-confirm button.livo-confirm-danger{background:#a92338;border-color:#a92338;color:white}
+.livo-confirm button:hover{background:#e6e0ec}.livo-confirm button.livo-confirm-danger:hover{background:#8d192c}
+.livo-confirm button:focus-visible{outline:3px solid #7144a1;outline-offset:3px}
+@media(max-width:480px){.livo-confirm{padding:22px}.livo-confirm-actions button{flex:1}}
